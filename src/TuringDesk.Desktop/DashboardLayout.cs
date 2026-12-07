@@ -34,6 +34,12 @@ internal static class Metrics
         new("gpu-memory-clock", "显存频率", "MEMORY CLOCK", s => Unit(s.GpuMemoryClock, " MHz"), "NVIDIA NVML"),
         new("gpu-vram-used", "显存已用", "VRAM USED", s => Capacity(s.GpuVramUsed), "NVIDIA NVML"),
         new("gpu-vram-total", "显存容量", "VRAM TOTAL", s => Capacity(s.GpuVramTotal), "NVIDIA NVML"),
+        new("gpu-vram-percent", "显存使用率", "VRAM LOAD", s => Unit(VramPercent(s), "%"), "NVIDIA NVML"),
+        new("gpu-vram-summary", "显存已用 / 总量", "VRAM USED", s =>
+            s.GpuVramUsed.HasValue && s.GpuVramTotal is > 0
+                ? $"{s.GpuVramUsed / BytesPerCapacityUnit:0.#} / {s.GpuVramTotal / BytesPerCapacityUnit:0.#} GB" : "—", "NVIDIA NVML"),
+        new("cpu-clock-ghz", "CPU 频率 GHz", "CPU CLOCK", s => Unit(s.Sensor("cpu-clock")?.Value / 1000, " GHz", "0.00"), ExternalSensors.Libre),
+        new("gpu-clock-ghz", "GPU 频率 GHz", "GPU CLOCK", s => Unit(s.GpuClock / 1000, " GHz", "0.00"), "NVIDIA NVML"),
         new("gpu-power", "GPU 功耗", "GPU POWER", s => Unit(s.GpuPower, " W", "0.0"), "NVIDIA NVML"),
         External("gpu-voltage", "GPU 核心电压", "GPU VOLTAGE", " V", "0.000"),
     ];
@@ -50,8 +56,12 @@ internal static class Metrics
         "download" => sample.Download / 1048576.0, "upload" => sample.Upload / 1048576.0,
         "gpu-clock" => sample.GpuClock, "gpu-memory-clock" => sample.GpuMemoryClock,
         "gpu-vram-used" => sample.GpuVramUsed / BytesPerCapacityUnit, "gpu-vram-total" => sample.GpuVramTotal / BytesPerCapacityUnit,
-        "gpu-power" => sample.GpuPower, _ => sample.Sensor(id)?.Value
+        "gpu-vram-percent" => VramPercent(sample), "cpu-clock-ghz" => sample.Sensor("cpu-clock")?.Value / 1000,
+        "gpu-clock-ghz" => sample.GpuClock / 1000, "gpu-power" => sample.GpuPower, _ => sample.Sensor(id)?.Value
     };
+
+    private static double? VramPercent(Sample sample) =>
+        sample.GpuVramUsed is double used && sample.GpuVramTotal is > 0 ? Math.Clamp(100 * used / sample.GpuVramTotal.Value, 0, 100) : null;
 
     public static double Scale(string id) => id switch
     {

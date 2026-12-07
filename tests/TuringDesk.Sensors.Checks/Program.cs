@@ -105,6 +105,11 @@ Expect(Metrics.Get("gpu-vram-total").Format(capacities) == "16 GB" &&
        Metrics.Get("memory-total").Format(capacities) == "32 GB" &&
        Metrics.Number("gpu-vram-total", capacities) == 16,
     "Capacity uses the requested GB label and keeps the chart quantity");
+var vramSample = capacities with { GpuVramUsed = 8 * gb };
+Expect(Metrics.Number("gpu-vram-percent", vramSample) == 50 &&
+       Metrics.Number("gpu-vram-percent", vramSample with { GpuVramTotal = 0 }) is null &&
+       Metrics.Get("gpu-vram-summary").Format(vramSample) == "8 / 16 GB",
+    "VRAM usage tracks actual capacity and remains unavailable without a valid total");
 Console.WriteLine("External sensor and layout checks passed.");
 
 if (args.Contains("--live"))

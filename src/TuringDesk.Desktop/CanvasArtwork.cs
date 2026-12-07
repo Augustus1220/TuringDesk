@@ -82,7 +82,7 @@ internal static class CanvasArtwork
         }
         if (widget.Kind == WidgetKind.Meter)
         {
-            var height = Math.Min(10, rect.Height * 0.5);
+            var height = Math.Min(14, rect.Height * 0.7);
             var bar = new Rect(rect.X, rect.Y + (rect.Height - height) / 2, rect.Width, height);
             DrawMeter(dc, bar, lightBackground ? LightTrack : DarkTrack, ink, ratio);
             return;
@@ -93,7 +93,7 @@ internal static class CanvasArtwork
         if (widget.Kind == WidgetKind.Number)
         {
             Write(dc, current,
-                rect.X + 5, rect.Y + 2, widget.Font, Math.Max(1, rect.Width - 10), ink);
+                rect.X + 5, rect.Y + 2, widget.Font, Math.Max(1, rect.Width - 10), ink, right: widget.AlignRight);
             return;
         }
         var title = string.IsNullOrEmpty(widget.Text) ? metric.ScreenLabel : widget.Text;
@@ -232,13 +232,13 @@ internal static class CanvasArtwork
         ? fallback : new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
 
     private static void Write(DrawingContext dc, string value, double x, double y, double size,
-        double width, Brush brush, bool centered = false)
+        double width, Brush brush, bool centered = false, bool right = false)
     {
         var text = new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Face, Math.Max(1, size), brush, 1)
         {
             MaxTextWidth = Math.Max(1, width), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis,
-            TextAlignment = centered ? TextAlignment.Center : TextAlignment.Left
+            TextAlignment = centered ? TextAlignment.Center : right ? TextAlignment.Right : TextAlignment.Left
         };
         dc.DrawText(text, new(x, y));
     }

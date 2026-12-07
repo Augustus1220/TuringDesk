@@ -13,7 +13,8 @@ internal enum WidgetKind { Card, Progress, Gauge, Line, Number, Text, Background
 internal sealed record CanvasWidget(WidgetKind Kind, int X, int Y, int Width, int Height,
     string Metric = "cpu-load", string Text = "", string Color = "", int Font = 28,
     double Minimum = 0, double Maximum = 100,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ColorByValue = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ColorByValue = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AlignRight = false);
 
 internal sealed record CanvasLayout(int Width, int Height, CanvasWidget[] Widgets,
     string Background = "", string? Picture = null, int Version = 2)
