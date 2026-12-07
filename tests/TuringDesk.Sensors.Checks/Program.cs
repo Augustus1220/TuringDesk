@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.IO.MemoryMappedFiles;
+using System.Text;
+using System.Text.Json;
+using TuringDesk.Desktop;
+
+var readings = new Dictionary<string, SensorReading>();
+using var json = JsonDocument.Parse("""
+    {"Children": [
+      {"Children": [
+        {"SensorId":"/lpc/board/temperature/0","Text":"CPU Package","RawValue":99},
+        {"SensorId":"/amdcpu/0/temperature/0","Text":"Core Average","RawValue":63},
+        {"SensorId":"/amdcpu/0/temperature/1","Text":"Core (Tctl/Tdie)","RawValue":"46,9 °C"},
+        {"SensorId":"/amdcpu/0/clock/0","Text":"Core #1","RawValue":"4842 MHz"},
+        {"SensorId":"/amdcpu/0/clock/1","Text":"Cores (Average)","RawValue":4700},
+        {"SensorId":"/amdcpu/0/voltage/0","Text":"Core (SVI2 TFN)","RawValue":"1.181 V"},
+        {"SensorId":"/amdcpu/0/power/0","Text":"CPU Package","RawValue":55.5},
+        {"SensorId":"/amdcpu/0/power/1","Text":"CPU Cores","RawValue":25},
+        {"SensorId":"/gpu-nvidia/0/voltage/0","Text":"GPU Core","RawValue":null}
+      ]}
+    ]}
+    """);
+Expect(ExternalSensors.ReadLibre(json.RootElement, readings), "LibreHardwareMonitor payload detected");
+Expect(readings.Count == 4, "Only valid hardware channels returned");
+Expect(readings["cpu-temperature"].Value == 46.9, "Package temperature and localized decimal");
+Expect(readings["cpu-clock"].Value == 4700, "Average clock preferred to an individual core");
+Expect(readings["cpu-voltage"].Value == 1.181, "CPU core volts retained");
+Expect(readings["cpu-package-power"].Value == 55.5, "CPU package power distinct from CPU cores");
+
+const int headerSize = 32;
+const int entrySize = 1324;
+const uint timestamp = 1780000000;
+using var map = MemoryMappedFile.CreateNew(null, headerSize + 5 * entrySize);
+using var view = map.CreateViewAccessor(0, headerSize + 5 * entrySize);
+view.Write(0, 0x4D41484Du);
+view.Write(4, 0x00020000u);
+view.Write(8, (uint)headerSize);
+view.Write(12, 5u);
+view.Write(16, (uint)entrySize);
+view.Write(20, timestamp);
+WriteMsi(0, 0x40, 1, "Core voltage", "mV", 1000);
+WriteMsi(1, 0x40, 0, "Core voltage", "mV", float.MaxValue);
+WriteMsi(2, 0x40, 0, "Core voltage", "mV", 912);
+WriteMsi(3, 0x80, uint.MaxValue, "CPU temperature", "°C", 75);
+WriteMsi(4, 0x100, uint.MaxValue, "CPU power", "W", 62);
+Expect(ExternalSensors.ReadAfterburner(view, readings, timestamp), "MAHM 2.0 payload detected");
+Expect(readings["gpu-voltage"] == new SensorReading(0.912, ExternalSensors.Afterburner, "Core voltage"),
+    "First graphics adapter and valid mV sample converted to V");
+Expect(readings["cpu-temperature"].Value == 46.9, "LibreHardwareMonitor wins when sources overlap");
+var afterburnerOnly = new Dictionary<string, SensorReading>();
+Expect(ExternalSensors.ReadAfterburner(view, afterburnerOnly, timestamp) &&
+       afterburnerOnly["cpu-package-power"].Value == 62, "Afterburner fills a missing CPU reading");
+Expect(!ExternalSensors.ReadAfterburner(view, [], timestamp + 61), "Stale MAHM timestamp rejected");
+view.Write(12, 6u);
+Expect(!ExternalSensors.ReadAfterburner(view, [], timestamp), "Truncated MAHM entries rejected");
+view.Write(0, 0xDEADu);
+Expect(!ExternalSensors.ReadAfterburner(view, [], timestamp), "Deallocated MAHM view rejected");
+
+var sample = default(Sample) with { External = new(readings, true, true) };
+var temperature = Metrics.Get("cpu-temperature");
+Expect(temperature.Format(default) == "—" && Metrics.Number(temperature.Id, default) is null,
+    "Missing data stays empty in numbers and charts");
+Expect(Metrics.Number("gpu-voltage", sample) == 0.912, "Canvas chart uses the converted voltage");
+var canvas = new CanvasLayout(480, 800, [new(WidgetKind.Line, 10, 10, 200, 140, "cpu-temperature")]);
+Expect(CanvasLayout.Parse(canvas.ToJson(), 480, 800).Widgets[0].Metric == "cpu-temperature",
+    "New sensor survives layout JSON round-trip");
+Console.WriteLine("External sensor and layout checks passed.");
+
+if (args.Contains("--live"))
+{
+    using var telemetry = new Telemetry();
+    _ = telemetry.Read();
+    Thread.Sleep(200);
+    var live = telemetry.Read();
+    Console.WriteLine($"Windows CPU: {Metrics.Get("cpu-load").Format(live)}, RAM: {Metrics.Get("memory-used").Format(live)}");
+    Console.WriteLine($"NVIDIA NVML: {Metrics.Get("gpu-temperature").Format(live)}, {Metrics.Get("gpu-power").Format(live)}");
+    Console.WriteLine($"LibreHardwareMonitor: {live.External?.LibreConnected}, MSI Afterburner: {live.External?.AfterburnerConnected}");
+}
+
+static void Expect(bool condition, string test)
+{
+    if (!condition)
+        throw new InvalidOperationException(test);
+}
+
+void WriteMsi(int index, uint source, uint gpu, string name, string unit, float value)
+{
+    var offset = headerSize + index * entrySize;
+    var nameBytes = Encoding.Latin1.GetBytes(name);
+    var unitBytes = Encoding.Latin1.GetBytes(unit);
+    view.WriteArray(offset, nameBytes, 0, nameBytes.Length);
+    view.WriteArray(offset + 260, unitBytes, 0, unitBytes.Length);
+    view.Write(offset + 1300, value);
+    view.Write(offset + 1316, gpu);
+    view.Write(offset + 1320, source);
+}

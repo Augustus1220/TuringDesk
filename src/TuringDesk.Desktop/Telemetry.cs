@@ -11,12 +11,17 @@ namespace TuringDesk.Desktop;
 internal readonly record struct Sample(DateTime Time, double? Cpu, double? Gpu,
     double? GpuTemperature, double? Memory, double? Download, double? Upload,
     double? GpuClock, double? GpuMemoryClock, double? GpuVramUsed, double? GpuVramTotal,
-    double? GpuPower, double? RamUsed, double? RamTotal);
+    double? GpuPower, double? RamUsed, double? RamTotal, ExternalSample? External = null)
+{
+    public SensorReading? Sensor(string id) =>
+        External?.Readings.TryGetValue(id, out var reading) == true ? reading : null;
+}
 
 internal sealed class Telemetry : IDisposable
 {
     private (long Idle, long Total)? previousCpu;
     private readonly Dictionary<string, (long Down, long Up)> previousNetwork = [];
+    private readonly ExternalSensors external = new();
     private long previousSample;
     private bool gpuChecked;
     private bool nvmlOpen;
@@ -78,7 +83,7 @@ internal sealed class Telemetry : IDisposable
         return new(DateTime.Now, cpu, load, temperature, ram, download, upload,
             coreClock, memoryClock, vramUsed, vramTotal, watts,
             ram.HasValue ? memory.TotalPhysical - memory.AvailablePhysical : null,
-            ram.HasValue ? memory.TotalPhysical : null);
+            ram.HasValue ? memory.TotalPhysical : null, external.Read());
     }
 
     public void Dispose()

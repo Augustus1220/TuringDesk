@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -135,7 +136,7 @@ public partial class MainWindow : Window
             latest = result;
             history.Add(latest);
             history.RemoveAll(previous => (latest.Time - previous.Time).TotalSeconds > 60);
-            SensorStatus.Text = latest.Gpu.HasValue ? "Windows · NVIDIA 实时数据" : "Windows 实时数据 · 显卡数据不可用";
+            SensorStatus.Text = $"实时传感器 · {Metrics.All.Count(metric => Metrics.Number(metric.Id, latest).HasValue)} / {Metrics.All.Count}";
             SampleTime.Text = $"更新于 {latest.Time:HH:mm:ss}";
             DrawAndQueue();
         }
@@ -365,12 +366,35 @@ public partial class MainWindow : Window
         DrawAndQueue();
     }
 
-    private void EditCanvas(object sender, RoutedEventArgs e)
+    private void BrowseSensors(object sender, RoutedEventArgs e)
+    {
+        var (_, design, _) = CurrentCanvas();
+        var browser = new SensorBrowser(() => latest, design.Widgets.Length < CanvasLayout.MaxWidgets) { Owner = this };
+        if (browser.ShowDialog() == true && browser.SelectedMetric is { } metric)
+            OpenCanvas(metric);
+    }
+
+    private void EditCanvas(object sender, RoutedEventArgs e) => OpenCanvas();
+
+    private (bool Horizontal, CanvasLayout Design, CanvasLayout Preset) CurrentCanvas()
     {
         var horizontal = settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
         var preset = CanvasLayout.FromQuick(horizontal ? 800 : 480, horizontal ? 480 : 800, layout);
-        var editor = new CanvasEditor((horizontal ? settings.LandscapeCanvas : settings.PortraitCanvas) ?? preset,
-            preset, lightMode == true, () => (latest, history)) { Owner = this };
+        var design = (horizontal ? settings.LandscapeCanvas : settings.PortraitCanvas) ?? preset;
+        return (horizontal, design, preset);
+    }
+
+    private void OpenCanvas(string? sensor = null)
+    {
+        var (horizontal, design, preset) = CurrentCanvas();
+        if (sensor is not null)
+        {
+            var card = new CanvasWidget(WidgetKind.Card, (design.Width - 198) / 2, (design.Height - 96) / 2,
+                198, 96, Metric: sensor, Maximum: Metrics.Scale(sensor));
+            design = design with { Widgets = [.. design.Widgets, card] };
+        }
+        var editor = new CanvasEditor(design, preset, lightMode == true, () => (latest, history),
+            selectLast: sensor is not null) { Owner = this };
         if (editor.ShowDialog() != true) return;
         if (horizontal)
         {

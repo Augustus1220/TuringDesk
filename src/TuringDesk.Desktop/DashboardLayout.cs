@@ -7,7 +7,8 @@ using System.Text.Json;
 
 namespace TuringDesk.Desktop;
 
-internal sealed record Metric(string Id, string Label, string ScreenLabel, Func<Sample, string> Format);
+internal sealed record Metric(string Id, string Label, string ScreenLabel, Func<Sample, string> Format,
+    string Provider = "Windows");
 
 internal static class Metrics
 {
@@ -19,13 +20,18 @@ internal static class Metrics
         new("download", "下载速度", "DOWNLOAD", s => Rate(s.Download)),
         new("upload", "上传速度", "UPLOAD", s => Rate(s.Upload)),
         new("cpu-load", "CPU 负载", "CPU LOAD", s => Unit(s.Cpu, "%")),
-        new("gpu-load", "GPU 负载", "GPU LOAD", s => Unit(s.Gpu, "%")),
-        new("gpu-temperature", "GPU 温度", "GPU TEMP", s => Unit(s.GpuTemperature, " °C")),
-        new("gpu-clock", "GPU 核心频率", "GPU CLOCK", s => Unit(s.GpuClock, " MHz")),
-        new("gpu-memory-clock", "显存频率", "MEMORY CLOCK", s => Unit(s.GpuMemoryClock, " MHz")),
-        new("gpu-vram-used", "显存已用", "VRAM USED", s => GiB(s.GpuVramUsed)),
-        new("gpu-vram-total", "显存容量", "VRAM TOTAL", s => GiB(s.GpuVramTotal)),
-        new("gpu-power", "GPU 功耗", "GPU POWER", s => Unit(s.GpuPower, " W", "0.0")),
+        External("cpu-temperature", "CPU 温度", "CPU TEMP", " °C", "0.0"),
+        External("cpu-clock", "CPU 频率", "CPU CLOCK", " MHz"),
+        External("cpu-voltage", "CPU 核心电压", "CPU VOLTAGE", " V", "0.000", ExternalSensors.Libre),
+        External("cpu-package-power", "CPU 封装功耗", "CPU PACKAGE", " W", "0.0"),
+        new("gpu-load", "GPU 负载", "GPU LOAD", s => Unit(s.Gpu, "%"), "NVIDIA NVML"),
+        new("gpu-temperature", "GPU 温度", "GPU TEMP", s => Unit(s.GpuTemperature, " °C"), "NVIDIA NVML"),
+        new("gpu-clock", "GPU 核心频率", "GPU CLOCK", s => Unit(s.GpuClock, " MHz"), "NVIDIA NVML"),
+        new("gpu-memory-clock", "显存频率", "MEMORY CLOCK", s => Unit(s.GpuMemoryClock, " MHz"), "NVIDIA NVML"),
+        new("gpu-vram-used", "显存已用", "VRAM USED", s => GiB(s.GpuVramUsed), "NVIDIA NVML"),
+        new("gpu-vram-total", "显存容量", "VRAM TOTAL", s => GiB(s.GpuVramTotal), "NVIDIA NVML"),
+        new("gpu-power", "GPU 功耗", "GPU POWER", s => Unit(s.GpuPower, " W", "0.0"), "NVIDIA NVML"),
+        External("gpu-voltage", "GPU 核心电压", "GPU VOLTAGE", " V", "0.000"),
     ];
     private static readonly IReadOnlyDictionary<string, Metric> ById = All.ToDictionary(m => m.Id);
 
@@ -40,16 +46,21 @@ internal static class Metrics
         "download" => sample.Download / 1048576.0, "upload" => sample.Upload / 1048576.0,
         "gpu-clock" => sample.GpuClock, "gpu-memory-clock" => sample.GpuMemoryClock,
         "gpu-vram-used" => sample.GpuVramUsed / 1073741824.0, "gpu-vram-total" => sample.GpuVramTotal / 1073741824.0,
-        "gpu-power" => sample.GpuPower, _ => null
+        "gpu-power" => sample.GpuPower, _ => sample.Sensor(id)?.Value
     };
 
     public static double Scale(string id) => id switch
     {
+        "cpu-clock" => 6500, "cpu-package-power" => 250, "cpu-voltage" or "gpu-voltage" => 2,
         "gpu-clock" => 3500, "gpu-memory-clock" => 15000, "gpu-power" => 400,
         "gpu-vram-used" or "gpu-vram-total" => 16,
         "memory-used" or "memory-total" => 32,
         _ => 100
     };
+
+    private static Metric External(string id, string label, string screenLabel, string unit, string format = "0",
+        string provider = ExternalSensors.Libre + " / " + ExternalSensors.Afterburner) =>
+        new(id, label, screenLabel, sample => Unit(sample.Sensor(id)?.Value, unit, format), provider);
 
     private static string Unit(double? value, string suffix, string format = "0") =>
         value is double number ? number.ToString(format) + suffix : "—";

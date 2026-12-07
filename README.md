@@ -8,11 +8,20 @@ TuringDesk 是一个面向 Windows 和图灵 C 型 5 寸副屏的独立项目。
 
 窗口顶部可选「跟随系统」「浅色」或「深色」。窗口、预览和副屏使用同一套黑白配色，外观选项会保存在本机。
 
-CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑Fi。NVIDIA 显卡通过驱动的 NVML 接口读取负载和温度，不支持的指标显示为横线。
+CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑Fi。NVIDIA 显卡通过驱动的 NVML 接口读取负载、温度、频率、显存和功耗。
+
+主窗口底部的「传感器」列出读数、数据源和布局指标 ID。可搜索指标或来源，选择一项后点「加入画布」，新卡片会在当前方向的画布中选中，确认布局后即可应用到副屏。
+
+| 可选数据源 | 指标 | 启用方式 |
+| --- | --- | --- |
+| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
+| [MSI Afterburner（小飞机）](https://www.msi.com/Landing/afterburner/graphics-cards) | CPU 温度、频率、封装功耗和 GPU 核心电压 | 保持 Afterburner 运行，并在「设置 → 监控」启用所需指标。TuringDesk 读取监控共享内存 |
+
+两个来源同时可用时，优先采用 LibreHardwareMonitor。读数取决于硬件、驱动以及数据源导出的指标。没有读数时，布局显示「—」，数据源开启后可自动恢复。
 
 ## 自定义副屏
 
-点击「自定义内容」可修改标题和底部三张指标卡。GPU 核心频率、显存频率、显存已用和容量、GPU 功耗，以及内存已用和容量都可以选入卡片。数据由当前硬件驱动决定。
+点击「快捷卡片」可修改标题和底部三张指标卡。传感器列表中的指标也可在这里选用。
 
 也可以「复制 AI 提示词」，在你使用的 AI 中填写需求，然后复制返回的 JSON。在软件里点「导入剪贴板 JSON」，确认后「应用到副屏」。布局导入和持久化在本机完成。可从 [布局模板](docs/layout-template.json) 手动修改。
 
@@ -41,6 +50,7 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 ```powershell
 dotnet build src/TuringDesk.Protocol -c Release
 dotnet run --project tests/TuringDesk.Protocol.Checks -c Release
+dotnet run --project tests/TuringDesk.Sensors.Checks -c Release
 dotnet publish src/TuringDesk.Desktop -c Release -o dist/windows
 ```
 

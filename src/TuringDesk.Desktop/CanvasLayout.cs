@@ -17,6 +17,8 @@ internal sealed record CanvasWidget(WidgetKind Kind, int X, int Y, int Width, in
 internal sealed record CanvasLayout(int Width, int Height, CanvasWidget[] Widgets,
     string Background = "", string? Picture = null, int Version = 2)
 {
+    public const int MaxWidgets = 48;
+
     private static readonly JsonSerializerOptions Format = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -32,7 +34,7 @@ internal sealed record CanvasLayout(int Width, int Height, CanvasWidget[] Widget
     [JsonIgnore]
     public bool IsValid => Version == 2 && (Width, Height) is (480, 800) or (800, 480) &&
                            ValidColor(Background) && (Picture is null || Picture.Length <= 3_000_000) &&
-                           Widgets is { Length: <= 48 } && Widgets.All(w => w is not null && ValidWidget(w, Width, Height));
+                           Widgets is { Length: <= MaxWidgets } && Widgets.All(w => w is not null && ValidWidget(w, Width, Height));
 
     private static bool ValidWidget(CanvasWidget w, int width, int height) =>
         Enum.IsDefined(w.Kind) && w.Width >= 16 && w.Height >= 16 &&

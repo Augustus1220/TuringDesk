@@ -38,7 +38,7 @@ internal partial class CanvasEditor : Window
     public CanvasLayout Result { get; private set; }
 
     public CanvasEditor(CanvasLayout design, CanvasLayout reset, bool light,
-        Func<(Sample Current, IReadOnlyList<Sample> History)> readings)
+        Func<(Sample Current, IReadOnlyList<Sample> History)> readings, bool selectLast = false)
     {
         Result = design;
         defaultDesign = reset;
@@ -59,7 +59,7 @@ internal partial class CanvasEditor : Window
             try { decodedPicture = CanvasArtwork.DecodePicture(picture); }
             catch (Exception error) when (error is FormatException or NotSupportedException or IOException or ArgumentException) { picture = null; }
         }
-        Reload([]);
+        Reload(selectLast ? [widgets.Count - 1] : []);
         timer.Tick += (_, _) => Draw();
         Loaded += (_, _) => timer.Start();
         Closed += (_, _) => timer.Stop();
@@ -149,7 +149,7 @@ internal partial class CanvasEditor : Window
 
     private void AddClick(object sender, RoutedEventArgs e)
     {
-        if (widgets.Count >= 48) { Feedback.Text = "每张画布最多 48 个组件。"; return; }
+        if (widgets.Count >= CanvasLayout.MaxWidgets) { Feedback.Text = "每张画布最多 48 个组件。"; return; }
         var kind = Enum.Parse<WidgetKind>((string)((Button)sender).Tag);
         var (w, h) = kind switch
         {

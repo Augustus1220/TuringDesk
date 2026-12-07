@@ -152,8 +152,9 @@
             </Border>
         </Grid>
         <DockPanel Grid.Row="2" Margin="2,11,2,0">
-            <TextBlock x:Name="SampleTime" DockPanel.Dock="Right" Style="{StaticResource Caption}"/>
-            <TextBlock x:Name="SensorStatus" Text="正在读取本机数据…" Style="{StaticResource Caption}"/>
+            <Button DockPanel.Dock="Right" Content="传感器" Click="BrowseSensors" MinHeight="36" Margin="12,0,0,0"/>
+            <TextBlock x:Name="SampleTime" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SensorStatus" Text="正在读取本机数据…" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
         </DockPanel>
     </Grid>
 </Window>
