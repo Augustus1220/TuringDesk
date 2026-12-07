@@ -9,7 +9,7 @@ Console.WriteLine("PASS: upstream packet fixtures, changed pixels, settings repl
 
 if (args.Contains("--hardware", StringComparer.Ordinal) && OperatingSystem.IsWindows())
 {
-    using (var panel = TuringPanel.Connect(wake: false))
+    using (var panel = TuringPanel.Connect())
         Console.WriteLine($"PASS: handshake on {panel.PortName}, {panel.DeviceId}");
 
     using var session = new DisplaySession();

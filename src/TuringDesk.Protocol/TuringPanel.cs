@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.IO.Ports;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32;
@@ -41,13 +42,31 @@ public sealed class TuringPanel : IDisplayConnection
     /// <summary>Discover and optionally wake this panel. Connecting does not change brightness or draw a frame.</summary>
     public static TuringPanel Connect(bool wake = true, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var portName = FindPort(ActiveUsbId);
-        if (portName is null && wake)
-            portName = Wake(cancellationToken);
-        if (portName is null)
-            throw new IOException("No awake TURZX 5-inch serial endpoint was found.");
+        var interrupted = false;
+        for (var attempt = 1; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var portName = interrupted && wake ? Wake(cancellationToken) : FindPort(ActiveUsbId);
+            if (portName is null && wake)
+                portName = FindPort(ActiveUsbId) ?? Wake(cancellationToken);
+            if (portName is null)
+                throw new IOException("No awake TURZX 5-inch serial endpoint was found.");
 
+            try
+            {
+                return OpenAndIdentify(portName, cancellationToken);
+            }
+            catch (IOException error) when (attempt < 3 && error.InnerException is not UnauthorizedAccessException)
+            {
+                // An endpoint can appear before the USB transition has finished.
+                interrupted = true;
+                cancellationToken.WaitHandle.WaitOne(750);
+            }
+        }
+    }
+
+    private static TuringPanel OpenAndIdentify(string portName, CancellationToken cancellationToken)
+    {
         var port = CreatePort(portName);
         try
         {
@@ -78,7 +97,14 @@ public sealed class TuringPanel : IDisplayConnection
         }
         catch
         {
-            port.Dispose();
+            try
+            {
+                port.Dispose();
+            }
+            catch (Exception error) when (error is IOException or OperationCanceledException)
+            {
+                // Preserve the original failure when the serial endpoint has vanished.
+            }
             throw;
         }
     }
@@ -108,7 +134,7 @@ public sealed class TuringPanel : IDisplayConnection
         Write(serial, [0x86, 0xef, 0x69, 0, 0, 0, 0x01]);
         Write(serial, [0x2c], 0x2c);
         Write(serial, [0xc8, 0xef, 0x69, 0, 0x17, 0x70, 0x0e, 0x10]);
-        serial.Write(wire, 0, wire.Length);
+        WritePacket(serial, wire);
         _ = ReadUpTo(serial, status);
         CheckStatus();
     }
@@ -117,8 +143,8 @@ public sealed class TuringPanel : IDisplayConnection
     {
         var pixelBytes = ((IDisplayConnection)this).RegionPixelBytes;
         var (header, payload) = FrameEncoder.PartialFrame(bgra, region, orientation, pixelBytes, regionSequence);
-        serial.Write(header, 0, header.Length);
-        serial.Write(payload, 0, payload.Length);
+        WritePacket(serial, header);
+        WritePacket(serial, payload);
         CheckStatus();
         regionSequence++;
     }
@@ -176,7 +202,11 @@ public sealed class TuringPanel : IDisplayConnection
             cancellationToken.ThrowIfCancellationRequested();
             var active = FindPort(ActiveUsbId);
             if (active is not null)
+            {
+                cancellationToken.WaitHandle.WaitOne(750);
+                cancellationToken.ThrowIfCancellationRequested();
                 return active;
+            }
         }
         throw new IOException("The TURZX 5-inch panel did not wake within 15 seconds.");
     }
@@ -199,6 +229,10 @@ public sealed class TuringPanel : IDisplayConnection
         {
             if (expectedInstance is not null && !instance.Equals(expectedInstance, StringComparison.OrdinalIgnoreCase))
                 continue;
+            // The registry and COM-name list can outlive a USB power transition.
+            if (CM_Locate_DevNodeW(out var node, $@"USB\{usbId}\{instance}", 0) != 0 ||
+                CM_Get_DevNode_Status(out var flags, out _, node, 0) != 0 || (flags & 0x8) == 0)
+                continue;
             using var parameters = device.OpenSubKey($@"{instance}\Device Parameters");
             if (parameters?.GetValue("PortName") is string port && present.Contains(port))
                 return port;
@@ -206,10 +240,25 @@ public sealed class TuringPanel : IDisplayConnection
         return null;
     }
 
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int CM_Locate_DevNodeW(out uint node, string instanceId, uint flags);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+    private static extern int CM_Get_DevNode_Status(out uint status, out uint problem, uint node, uint flags);
+
     private static void Write(SerialPort port, ReadOnlySpan<byte> command, byte padding = 0)
+        => WritePacket(port, FrameEncoder.Packet(command, padding));
+
+    private static void WritePacket(SerialPort port, byte[] packet)
     {
-        var packet = FrameEncoder.Packet(command, padding);
-        port.Write(packet, 0, packet.Length);
+        try
+        {
+            port.Write(packet, 0, packet.Length);
+        }
+        catch (OperationCanceledException error)
+        {
+            throw new IOException("The USB connection was interrupted while sending a packet.", error);
+        }
     }
 
     private static int ReadUpTo(SerialPort port, byte[] buffer)
@@ -224,6 +273,10 @@ public sealed class TuringPanel : IDisplayConnection
         catch (TimeoutException)
         {
             // Firmware may return fewer bytes than the protocol's maximum status size.
+        }
+        catch (OperationCanceledException error)
+        {
+            throw new IOException("The USB connection was interrupted while reading a response.", error);
         }
         return length;
     }
