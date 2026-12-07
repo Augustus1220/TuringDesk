@@ -23,7 +23,7 @@ internal sealed record Preferences(PanelOrientation Orientation = PanelOrientati
     int Brightness = 20, bool AutoWake = false, AppearanceMode Appearance = AppearanceMode.System,
     DashboardLayout? Layout = null, CanvasLayout? PortraitCanvas = null, CanvasLayout? LandscapeCanvas = null,
     bool SilentLogin = false, bool PortraitQuick = false, bool LandscapeQuick = false,
-    StartupTemplate? PinnedTemplate = null)
+    StartupTemplate? PinnedTemplate = null, bool PreferHwInfo = false)
 {
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

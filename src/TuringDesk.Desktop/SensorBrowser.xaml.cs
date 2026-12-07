@@ -95,7 +95,12 @@ internal partial class SensorBrowser : Window
 
         public void Update(Sample sample)
         {
-            var reading = sample.Sensor(Id);
+            var reading = sample.Sensor(Id switch
+            {
+                "cpu-clock-ghz" => "cpu-clock",
+                "gpu-clock-ghz" => "gpu-clock",
+                _ => Id
+            });
             var value = metric.Format(sample);
             var hint = value == "—" ? MissingSensorHint(sample) : null;
             var source = reading?.Source ?? (hint is null ? metric.Provider : "缺少数据");

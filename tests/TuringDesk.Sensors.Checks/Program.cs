@@ -82,6 +82,34 @@ Expect(ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(k
        dimmReadings["dimm-1-temperature"].Value == 41 && dimmReadings["dimm-2-temperature"].Source == ExternalSensors.HwInfo,
     "HWiNFO resolves core voltage and two separate DIMM values without using GPU temperatures");
 
+const string hwCpu = "CPU [#0]: AMD Ryzen 7 7800X3D: Enhanced";
+const string hwGpu = "GPU [#1]: NVIDIA GeForce RTX 4070 Ti SUPER";
+AddGadget(4, hwCpu, "CPU Die (average)", "56 °C");
+AddGadget(5, hwCpu, "CPU (Tctl/Tdie)", "61,4 °C");
+AddGadget(6, hwCpu, "Average Effective Clock", "4,321.2 MHz");
+AddGadget(7, hwCpu, "CPU Package Power", "58.0 W");
+AddGadget(8, hwCpu, "Total CPU Usage", "15.0 %");
+AddGadget(9, "GPU [#0]: AMD Radeon Graphics", "GPU Temperature", "34 °C");
+AddGadget(10, "GPU [#0]: AMD Radeon Graphics", "GPU Core Load", "50 %");
+AddGadget(11, hwGpu, "GPU Core Load", "5.0 %");
+AddGadget(12, hwGpu, "GPU Core Voltage", "935 mV");
+AddGadget(13, hwGpu, "GPU Memory Allocated", "7,987 MB");
+AddGadget(14, hwGpu, "GPU Memory Total", "16,384.0 MB");
+AddGadget(15, hwGpu, "GPU Memory Clock", "1,312.7 MHz", "1312.625");
+AddGadget(16, "System: Board", "Physical Memory Used", "20,4 GB");
+AddGadget(17, hwGpu, "GPU Temperature", "N/A");
+var hwReadings = new Dictionary<string, SensorReading>();
+Expect(ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), hwReadings) &&
+       hwReadings["cpu-temperature"].Value == 61.4 && hwReadings["cpu-clock"].Value == 4321.2 &&
+       hwReadings["cpu-package-power"].Value == 58 && hwReadings["cpu-load"].Value == 15,
+    "HWiNFO maps CPU labels, prioritizes control temperature and handles decimal formats");
+Expect(hwReadings["gpu-load"].Value == 5 && hwReadings["gpu-voltage"].Value == 0.935 &&
+       hwReadings["gpu-vram-used"].Value == 7987L * 1024 * 1024 && hwReadings["gpu-vram-total"].Value == 16L * 1024 * 1024 * 1024 &&
+       hwReadings["gpu-memory-clock"].Value == 10501 && !hwReadings.ContainsKey("gpu-temperature"),
+    "HWiNFO selects the NVIDIA adapter as a unit and normalizes its memory clock and capacities");
+Expect(Math.Abs(hwReadings["memory-used"].Value / (1024L * 1024 * 1024) - 20.4) < 0.001,
+    "HWiNFO maps physical memory independently of GPU memory");
+
 const int headerSize = 32;
 const int entrySize = 1324;
 const uint timestamp = 1780000000;
@@ -155,6 +183,14 @@ static void Expect(bool condition, string test)
 {
     if (!condition)
         throw new InvalidOperationException(test);
+}
+
+void AddGadget(int index, string group, string label, string value, string? raw = null)
+{
+    gadget[$"Sensor{index}"] = group;
+    gadget[$"Label{index}"] = label;
+    gadget[$"Value{index}"] = value;
+    if (raw is not null) gadget[$"ValueRaw{index}"] = raw;
 }
 
 void WriteMsi(int index, uint source, uint gpu, string name, string unit, float value)

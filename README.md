@@ -18,9 +18,24 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 | --- | --- | --- |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压，两根 DIMM 的温度 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
 | [MSI Afterburner（小飞机）](https://www.msi.com/Landing/afterburner/graphics-cards) | CPU 温度、频率、封装功耗和 GPU 核心电压 | 保持 Afterburner 运行，并在「设置 → 监控」启用所需指标。TuringDesk 读取监控共享内存 |
-| [HWiNFO](https://www.hwinfo.com/) | CPU 核心电压和 DDR5 DIMM 温度 | 在传感器设置中启用小工具导出，选中 CPU 核心电压（如 `CPU VDDCR_VDD Voltage (SVI3 TFN)`）和各内存条的 `SPD Hub Temperature`，保持 HWiNFO 运行 |
+| [HWiNFO](https://www.hwinfo.com/) | 默认补足 CPU 电压和 DDR5 DIMM 温度；开启优先模式可读取更多指标 | 见下方首次配置 |
 
 读数取决于硬件、驱动以及监控工具导出的指标。没有读数时，布局显示「—」，传感器列表会标明数据源的连接状态，并为缺失的 CPU 电压和 DIMM 温度提供说明。
+
+### HWiNFO 优先模式
+
+1. 单独安装或解压 [HWiNFO 64](https://www.hwinfo.com/download/)，以管理员身份打开。选择 **Sensors-only**，并在 HWiNFO 的主设置里启用 **Minimize Sensors on Startup** 和 **Auto Start**。Auto Start 会注册 HWiNFO 自己的 Windows 任务。TuringDesk 启动时可调用该任务，HWiNFO 已在当前会话运行时会直接读取。便携版也可使用该任务，配置后请保留程序位置。
+2. 在 HWiNFO 的传感器设置中打开 **HWiNFO Gadget → Enable reporting to Gadget**。给需要的读数勾选 **Report value in Gadget**。可保留默认的 2 秒采样，建议使用英文传感器标签。
+
+   | 分类 | 建议导出 |
+   | --- | --- |
+   | CPU | `Total CPU Usage`、`CPU (Tctl/Tdie)`（AMD）或温度分组下的 `CPU Package`（Intel）、`Average Effective Clock`、`CPU Package Power`、`CPU VDDCR_VDD Voltage (SVI3 TFN)`（兼容的 AMD CPU） |
+   | GPU | `GPU Core Load`、`GPU Temperature`、`GPU Clock`、`GPU Memory Clock`、`GPU Power`、`GPU Core Voltage`、`GPU Memory Allocated`，以及硬件有提供时的 `GPU Memory Total` |
+   | 内存 | `Physical Memory Load`、`Physical Memory Used`，以及两根内存条各自的 `SPD Hub Temperature` |
+
+3. 在 TuringDesk 主窗口打开「优先使用 HWiNFO」。传感器列表会显示实际来源。读数缺失或停止更新时会自动尝试其他来源，网速由 Windows 统计。RTX 4070 Ti SUPER 的 GDDR6X 显存频率换算到 TuringDesk 原用的 NVML 显示口径。
+
+HWiNFO 64 免费版可供个人非商业使用。其 12 小时限制适用于共享内存，TuringDesk 使用独立的 Gadget 注册表导出。TuringDesk 的 GitHub 仓库和构建包仅提供本项目程序。再分发或捆绑 HWiNFO 本体需作者明确许可。参见 [官方版本对比](https://www.hwinfo.com/licenses/)、[许可条款](https://www.hwinfo.com/files/license.pdf)和 [Gadget 配置示例](https://docs.rainmeter.net/tips/hwinfo/)。
 
 ## 自定义副屏
 

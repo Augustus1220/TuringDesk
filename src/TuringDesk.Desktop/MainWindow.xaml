@@ -125,6 +125,15 @@
                             </WrapPanel>
                         </StackPanel>
                     </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <CheckBox x:Name="PreferHwInfo" Style="{StaticResource Switch}" Content="优先使用 HWiNFO"
+                                      Checked="HwInfoChanged" Unchecked="HwInfoChanged"/>
+                            <TextBlock x:Name="HwInfoNote" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 

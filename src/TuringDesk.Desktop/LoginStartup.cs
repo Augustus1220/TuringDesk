@@ -26,6 +26,22 @@ internal static class LoginStartup
         catch (COMException error) when (error.HResult == FileNotFound) { return false; }
     }
 
+    public static bool StartHwInfo()
+    {
+        if (ExternalSensors.HwInfoProcessStart() is not null)
+            return true;
+        dynamic scheduler = OpenScheduler();
+        dynamic folder = scheduler.GetFolder("\\");
+        try
+        {
+            dynamic task = folder.GetTask("HWiNFO");
+            if (!(bool)task.Enabled) return false;
+            _ = task.Run(null);
+            return true;
+        }
+        catch (COMException error) when (error.HResult == FileNotFound) { return false; }
+    }
+
     public static bool RefreshIfEnabled()
     {
         using var identity = WindowsIdentity.GetCurrent();

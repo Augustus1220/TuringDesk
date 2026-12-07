@@ -13,24 +13,31 @@ internal sealed class DirectHardware : IDisposable
     private Computer? computer;
     private DateTime retryAt;
 
-    public void Read(Dictionary<string, SensorReading> readings)
+    public void Read(Dictionary<string, SensorReading> readings, bool dimm, bool cpuVoltage)
     {
         try
         {
+            if (!dimm && !cpuVoltage)
+            {
+                Dispose();
+                return;
+            }
             if (computer is null)
             {
                 if (DateTime.UtcNow < retryAt) return;
-                var instance = new Computer { IsCpuEnabled = true, IsMemoryEnabled = true };
+                var instance = new Computer { IsCpuEnabled = cpuVoltage, IsMemoryEnabled = dimm };
                 try { instance.Open(); }
                 catch { instance.Close(); throw; }
                 computer = instance;
             }
+            computer.IsCpuEnabled = cpuVoltage;
+            computer.IsMemoryEnabled = dimm;
             var dimms = new SortedDictionary<int, SensorReading?>();
             foreach (var hardware in computer.Hardware)
             {
                 hardware.Update();
                 var parts = hardware.Identifier.ToString().Split('/');
-                if (parts is ["", "memory", "dimm", var slot] && int.TryParse(slot, out var index))
+                if (dimm && parts is ["", "memory", "dimm", var slot] && int.TryParse(slot, out var index))
                 {
                     var sensor = hardware.Sensors.FirstOrDefault(item =>
                         item.SensorType == SensorType.Temperature && item.Identifier.ToString().EndsWith("/temperature/0", StringComparison.Ordinal));
@@ -38,7 +45,7 @@ internal sealed class DirectHardware : IDisposable
                     dimms[index] = value is >= -40 and <= 125
                         ? new SensorReading(value.Value, "内置 LibreHardwareMonitor", sensor!.Name) : null;
                 }
-                if (hardware.HardwareType == HardwareType.Cpu)
+                if (cpuVoltage && hardware.HardwareType == HardwareType.Cpu)
                 {
                     foreach (var sensor in hardware.Sensors)
                     {
@@ -68,6 +75,7 @@ internal sealed class DirectHardware : IDisposable
     public void Dispose()
     {
         computer?.Close();
+        computer = null;
         computer = null;
     }
 }

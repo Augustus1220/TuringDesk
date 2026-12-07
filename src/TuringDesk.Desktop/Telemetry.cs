@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
@@ -27,8 +28,11 @@ internal sealed class Telemetry : IDisposable
     private bool nvmlOpen;
     private nint gpu;
 
-    public Sample Read()
+    public Sample Read(bool preferHwInfo = false)
     {
+        var sensors = external.Read(preferHwInfo);
+        double? Reading(string id) => sensors.Readings.TryGetValue(id, out var reading) ? reading.Value : null;
+
         double? cpu = null;
         if (GetSystemTimes(out var idle, out var kernel, out var user))
         {
@@ -40,7 +44,15 @@ internal sealed class Telemetry : IDisposable
         var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
         double? ram = GlobalMemoryStatusEx(ref memory) ? memory.Load : null;
 
-        if (!gpuChecked)
+        double? load = Reading("gpu-load"), temperature = Reading("gpu-temperature");
+        double? coreClock = Reading("gpu-clock"), memoryClock = Reading("gpu-memory-clock");
+        double? vramUsed = Reading("gpu-vram-used"), vramTotal = Reading("gpu-vram-total"), watts = Reading("gpu-power");
+        var hwGpu = sensors.Readings.FirstOrDefault(pair => pair.Key.StartsWith("gpu-", StringComparison.Ordinal) &&
+            pair.Value.Source == ExternalSensors.HwInfo).Value;
+        var needsNvml = (load is null || temperature is null || coreClock is null || memoryClock is null ||
+            vramUsed is null || vramTotal is null || watts is null) &&
+            (hwGpu.Channel is null || hwGpu.Channel.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase));
+        if (needsNvml && !gpuChecked)
         {
             gpuChecked = true;
             try
@@ -54,24 +66,24 @@ internal sealed class Telemetry : IDisposable
                 gpu = 0;
             }
         }
-        double? load = null;
-        double? temperature = null;
-        double? coreClock = null, memoryClock = null, vramUsed = null, vramTotal = null, watts = null;
-        if (gpu != 0)
+        if (needsNvml && gpu != 0)
         {
             try
             {
-                if (nvmlDeviceGetUtilizationRates(gpu, out var rates) == 0)
+                if (load is null && nvmlDeviceGetUtilizationRates(gpu, out var rates) == 0)
                     load = rates.Gpu;
-                if (nvmlDeviceGetTemperature(gpu, 0, out var degrees) == 0)
+                if (temperature is null && nvmlDeviceGetTemperature(gpu, 0, out var degrees) == 0)
                     temperature = degrees;
-                if (nvmlDeviceGetClockInfo(gpu, 0, out var graphicsMhz) == 0)
+                if (coreClock is null && nvmlDeviceGetClockInfo(gpu, 0, out var graphicsMhz) == 0)
                     coreClock = graphicsMhz;
-                if (nvmlDeviceGetClockInfo(gpu, 2, out var memoryMhz) == 0)
+                if (memoryClock is null && nvmlDeviceGetClockInfo(gpu, 2, out var memoryMhz) == 0)
                     memoryClock = memoryMhz;
-                if (nvmlDeviceGetMemoryInfo(gpu, out var vram) == 0)
-                    (vramUsed, vramTotal) = (vram.Used, vram.Total);
-                if (nvmlDeviceGetPowerUsage(gpu, out var milliwatts) == 0)
+                if ((vramUsed is null || vramTotal is null) && nvmlDeviceGetMemoryInfo(gpu, out var vram) == 0)
+                {
+                    vramUsed ??= vram.Used;
+                    vramTotal ??= vram.Total;
+                }
+                if (watts is null && nvmlDeviceGetPowerUsage(gpu, out var milliwatts) == 0)
                     watts = milliwatts / 1000.0;
             }
             catch (EntryPointNotFoundException)
@@ -80,10 +92,10 @@ internal sealed class Telemetry : IDisposable
             }
         }
         var (download, upload) = NetworkRates();
-        return new(DateTime.Now, cpu, load, temperature, ram, download, upload,
+        return new(DateTime.Now, Reading("cpu-load") ?? cpu, load, temperature, Reading("memory-usage") ?? ram, download, upload,
             coreClock, memoryClock, vramUsed, vramTotal, watts,
-            ram.HasValue ? memory.TotalPhysical - memory.AvailablePhysical : null,
-            ram.HasValue ? memory.TotalPhysical : null, external.Read());
+            Reading("memory-used") ?? (ram.HasValue ? memory.TotalPhysical - memory.AvailablePhysical : null),
+            Reading("memory-total") ?? (ram.HasValue ? memory.TotalPhysical : null), sensors);
     }
 
     public void Dispose()

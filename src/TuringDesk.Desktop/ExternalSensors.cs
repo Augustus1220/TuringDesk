@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -44,19 +45,45 @@ internal sealed class ExternalSensors : IDisposable
     private DateTimeOffset retryHwInfo;
     private readonly DirectHardware direct = new();
 
-    public ExternalSample Read()
+    public ExternalSample Read(bool preferHwInfo)
     {
         var readings = new Dictionary<string, SensorReading>();
-        direct.Read(readings);
+        var hwInfo = false;
+        if (preferHwInfo)
+            hwInfo = TryReadHwInfo(readings);
+
+        var dimmsMissing = Missing(readings, "dimm-1-temperature", "dimm-2-temperature");
+        var cpuVoltageMissing = !readings.ContainsKey("cpu-voltage");
+        direct.Read(readings, dimmsMissing, cpuVoltageMissing);
         var now = DateTimeOffset.UtcNow;
-        var libre = now >= retryLibre && TryReadLibre(readings);
-        var afterburner = now >= retryAfterburner && TryReadAfterburner(readings, now);
-        var hwInfo = now >= retryHwInfo && TryReadHwInfo(readings);
-        if (!libre && now >= retryLibre) retryLibre = now.AddSeconds(10);
-        if (!afterburner && now >= retryAfterburner) retryAfterburner = now.AddSeconds(5);
-        if (!hwInfo && now >= retryHwInfo) retryHwInfo = now.AddSeconds(10);
+        var libre = false;
+        var afterburner = false;
+        if (now >= retryLibre && (!preferHwInfo || Missing(readings, "cpu-temperature", "cpu-clock",
+                "cpu-package-power", "cpu-voltage", "gpu-voltage", "dimm-1-temperature", "dimm-2-temperature")))
+        {
+            libre = TryReadLibre(readings);
+            if (!libre) retryLibre = now.AddSeconds(10);
+        }
+        if (now >= retryAfterburner && (!preferHwInfo || Missing(readings, "cpu-temperature", "cpu-clock",
+                "cpu-package-power", "cpu-voltage", "gpu-voltage")))
+        {
+            afterburner = TryReadAfterburner(readings, now);
+            if (!afterburner) retryAfterburner = now.AddSeconds(5);
+        }
+        if (!preferHwInfo && now >= retryHwInfo)
+        {
+            var alternateReadings = new Dictionary<string, SensorReading>();
+            hwInfo = TryReadHwInfo(alternateReadings);
+            foreach (var id in new[] { "cpu-voltage", "dimm-1-temperature", "dimm-2-temperature" })
+                if (alternateReadings.TryGetValue(id, out var reading))
+                    readings.TryAdd(id, reading);
+            if (!hwInfo) retryHwInfo = now.AddSeconds(10);
+        }
         return new(readings, libre, afterburner, hwInfo);
     }
+
+    private static bool Missing(Dictionary<string, SensorReading> readings, params string[] ids) =>
+        ids.Any(id => !readings.ContainsKey(id));
 
     public void Dispose() => direct.Dispose();
 
@@ -196,18 +223,9 @@ internal sealed class ExternalSensors : IDisposable
             using var user = Registry.CurrentUser.OpenSubKey(path);
             using var machine = Registry.LocalMachine.OpenSubKey(path);
             if (user is null && machine is null) return false;
-            var processes = Process.GetProcessesByName("HWiNFO64");
-            try
-            {
-                if (processes.Length == 0) return false;
-                var userRead = ReadRecentHwInfo(user, readings);
-                var machineRead = ReadRecentHwInfo(machine, readings);
-                return userRead || machineRead;
-            }
-            finally
-            {
-                foreach (var process in processes) process.Dispose();
-            }
+            var started = HwInfoProcessStart();
+            return started is not null && (ReadRecentHwInfo(user, started.Value, readings) ||
+                ReadRecentHwInfo(machine, started.Value, readings));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
@@ -215,12 +233,35 @@ internal sealed class ExternalSensors : IDisposable
         }
     }
 
-    private static bool ReadRecentHwInfo(RegistryKey? key, Dictionary<string, SensorReading> readings)
+    internal static DateTime? HwInfoProcessStart()
+    {
+        using var self = Process.GetCurrentProcess();
+        var processes = Process.GetProcessesByName("HWiNFO64");
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.SessionId == self.SessionId && !process.HasExited)
+                        return process.StartTime.ToUniversalTime();
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+            return null;
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
+        }
+    }
+
+    private static bool ReadRecentHwInfo(RegistryKey? key, DateTime started, Dictionary<string, SensorReading> readings)
     {
         if (key is null || RegQueryInfoKey(key.Handle, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, out var lastWrite) != 0)
             return false;
         var age = DateTime.UtcNow.ToFileTimeUtc() - lastWrite;
-        return age >= 0 && age <= TimeSpan.FromMinutes(2).Ticks &&
+        return lastWrite >= started.ToFileTimeUtc() && age >= 0 && age <= TimeSpan.FromSeconds(15).Ticks &&
             ReadHwInfo(key.GetValueNames(), name => key.GetValue(name) as string, readings);
     }
 
@@ -232,8 +273,9 @@ internal sealed class ExternalSensors : IDisposable
     internal static bool ReadHwInfo(IEnumerable<string> names, Func<string, string?> get,
         Dictionary<string, SensorReading> readings)
     {
-        var found = false;
-        var dimms = new SortedDictionary<string, SensorReading?>(StringComparer.OrdinalIgnoreCase);
+        var values = new Dictionary<string, (int Priority, SensorReading Reading)>();
+        var gpus = new Dictionary<string, Dictionary<string, (int Priority, SensorReading Reading)>>(StringComparer.OrdinalIgnoreCase);
+        var dimms = new Dictionary<string, SensorReading?>(StringComparer.OrdinalIgnoreCase);
         foreach (var key in names)
         {
             if (!key.StartsWith("Sensor", StringComparison.OrdinalIgnoreCase) ||
@@ -241,28 +283,137 @@ internal sealed class ExternalSensors : IDisposable
                 continue;
             var index = key[6..];
             var group = get(key);
-            var label = get("Label" + index);
+            var label = get("Label" + index)?.Trim();
             if (string.IsNullOrWhiteSpace(group) || string.IsNullOrWhiteSpace(label))
                 continue;
-            found = true;
             var display = get("Value" + index);
             var description = $"{group} · {label}";
-            if (group.StartsWith("CPU [#", StringComparison.OrdinalIgnoreCase) && IsCpuCoreVoltage(label) &&
-                TryDisplayValue(display, "V", out var voltage) && Plausible("cpu-voltage", voltage))
-                readings.TryAdd("cpu-voltage", new(voltage, HwInfo, description));
+            var name = label.ToUpperInvariant();
+            if ((group.StartsWith("DDR5 DIMM", StringComparison.OrdinalIgnoreCase) ||
+                 group.StartsWith("DDR4 DIMM", StringComparison.OrdinalIgnoreCase) ||
+                 group.StartsWith("DIMM", StringComparison.OrdinalIgnoreCase)) &&
+                name is "SPD HUB TEMPERATURE" or "DIMM TEMPERATURE")
+            {
+                dimms.TryAdd(group, null);
+                if (TryDisplayValue(display, "°C", out var temperature) && temperature is >= -40 and <= 125)
+                    dimms[group] = new(temperature, HwInfo, description);
+                continue;
+            }
+            var target = values;
+            (string? Id, string Unit, int Priority) metric = (null, "", 0);
+            if (group.StartsWith("CPU [#", StringComparison.OrdinalIgnoreCase))
+                metric = name switch
+                {
+                    "TOTAL CPU USAGE" => ("cpu-load", "%", 0),
+                    "CPU (TCTL/TDIE)" => ("cpu-temperature", "°C", 0),
+                    "CPU PACKAGE" => ("cpu-temperature", "°C", 1),
+                    "CPU DIE (AVERAGE)" => ("cpu-temperature", "°C", 2),
+                    "AVERAGE EFFECTIVE CLOCK" => ("cpu-clock", "MHz", 0),
+                    "CORE CLOCKS" => ("cpu-clock", "MHz", 1),
+                    "CPU PACKAGE POWER" or "CPU PACKAGE POWER (SMU)" => ("cpu-package-power", "W", 0),
+                    _ when IsCpuCoreVoltage(label) => ("cpu-voltage", "V", name.Contains("SVI", StringComparison.Ordinal) ? 0 : 1),
+                    _ => metric
+                };
+            else if (group.StartsWith("GPU [#", StringComparison.OrdinalIgnoreCase))
+            {
+                metric = name switch
+                {
+                    "GPU CORE LOAD" or "GPU USAGE" => ("gpu-load", "%", 0),
+                    "GPU TEMPERATURE" => ("gpu-temperature", "°C", 0),
+                    "GPU CLOCK" or "GPU CORE CLOCK" => ("gpu-clock", "MHz", 0),
+                    "GPU MEMORY CLOCK" => ("gpu-memory-clock", "MHz", 0),
+                    "GPU POWER" or "TOTAL GPU POWER" => ("gpu-power", "W", 0),
+                    "GPU CORE VOLTAGE" or "GPU VOLTAGE" => ("gpu-voltage", "V", 0),
+                    "GPU MEMORY ALLOCATED" or "GPU MEMORY USED" => ("gpu-vram-used", "capacity", 0),
+                    "GPU D3D MEMORY DEDICATED" => ("gpu-vram-used", "capacity", 1),
+                    "GPU MEMORY TOTAL" or "TOTAL GPU MEMORY" or "GPU MEMORY SIZE" => ("gpu-vram-total", "capacity", 0),
+                    _ => metric
+                };
+                if (!gpus.TryGetValue(group, out var gpuReadings))
+                    gpus.Add(group, gpuReadings = []);
+                target = gpuReadings;
+            }
+            else if (group.StartsWith("System", StringComparison.OrdinalIgnoreCase))
+                metric = name switch
+                {
+                    "PHYSICAL MEMORY LOAD" => ("memory-usage", "%", 0),
+                    "PHYSICAL MEMORY USED" => ("memory-used", "capacity", 0),
+                    "TOTAL PHYSICAL MEMORY" => ("memory-total", "capacity", 0),
+                    _ => metric
+                };
 
-            if (group.Contains("DIMM", StringComparison.OrdinalIgnoreCase) &&
-                (label.Equals("SPD Hub Temperature", StringComparison.OrdinalIgnoreCase) ||
-                 label.Equals("DIMM Temperature", StringComparison.OrdinalIgnoreCase)) &&
-                TryDisplayValue(display, "°C", out var temperature) && temperature is >= -40 and <= 125)
-                dimms.TryAdd(group, new SensorReading(temperature, HwInfo, description));
+            if (metric.Id is not { } id || !TryHwInfoValue(display, get("ValueRaw" + index), metric.Unit, out var value))
+                continue;
+            // This GDDR6X card reports the physical clock in HWiNFO and eight times that clock in NVML.
+            if (id == "gpu-memory-clock" && group.Contains("RTX 4070 Ti SUPER", StringComparison.OrdinalIgnoreCase))
+                value *= 8;
+            if (HwInfoPlausible(id, value) && (!target.TryGetValue(id, out var existing) || metric.Priority < existing.Priority))
+                target[id] = (metric.Priority, new(value, HwInfo, description));
         }
-        var existingDimms = (readings.ContainsKey("dimm-1-temperature") ? 1 : 0) +
-                            (readings.ContainsKey("dimm-2-temperature") ? 1 : 0);
-        if (Math.Min(dimms.Count, 2) > existingDimms)
-            AddDimmReadings(dimms.Values, readings);
-        return found;
+
+        // Prefer the NVIDIA adapter used by the existing NVML fallback over an integrated adapter.
+        var gpu = gpus.Where(pair => pair.Value.Count != 0)
+            .OrderByDescending(pair => pair.Key.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(pair => HwInfoGroupIndex(pair.Key)).FirstOrDefault().Value;
+        if (gpu is not null)
+            foreach (var pair in gpu)
+                values.Add(pair.Key, pair.Value);
+
+        foreach (var (id, sample) in values)
+            readings.TryAdd(id, sample.Reading);
+        AddDimmReadings(dimms.OrderBy(pair => HwInfoGroupIndex(pair.Key)).Select(pair => pair.Value), readings);
+        return values.Count != 0 || dimms.Values.Any(reading => reading.HasValue);
     }
+
+    private static int HwInfoGroupIndex(string group)
+    {
+        var start = group.IndexOf("[#", StringComparison.Ordinal) + 2;
+        var end = group.IndexOf(']', start);
+        return start >= 2 && end > start && int.TryParse(group.AsSpan(start, end - start), out var index)
+            ? index : int.MaxValue;
+    }
+
+    private static bool TryHwInfoValue(string? display, string? raw, string unit, out double value)
+    {
+        value = 0;
+        if (unit == "capacity")
+        {
+            if (display is null) return false;
+            if (TryHwInfoValue(display, null, "MB", out value) || TryHwInfoValue(display, null, "MiB", out value))
+                value *= 1024 * 1024;
+            else if (TryHwInfoValue(display, null, "GB", out value) || TryHwInfoValue(display, null, "GiB", out value))
+                value *= 1024 * 1024 * 1024;
+            else return false;
+            return true;
+        }
+        if (display is not null && display.TrimEnd().EndsWith(unit, StringComparison.OrdinalIgnoreCase) &&
+            (unit != "V" || !display.TrimEnd().EndsWith("mV", StringComparison.OrdinalIgnoreCase)) &&
+            double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            return true;
+        if (display is not null)
+        {
+            display = display.Replace("\u00A0", "", StringComparison.Ordinal).Replace("\u202F", "", StringComparison.Ordinal);
+            var comma = display.LastIndexOf(',');
+            var dot = display.LastIndexOf('.');
+            if (comma >= 0 && dot >= 0)
+                display = display.Replace(comma < dot ? "," : ".", "", StringComparison.Ordinal);
+            else if (comma >= 0 && unit is "MHz" or "MB" or "MiB" &&
+                display.EndsWith(unit, StringComparison.OrdinalIgnoreCase) &&
+                display[..^unit.Length].TrimEnd().Length - comma == 4)
+                display = display.Replace(",", "", StringComparison.Ordinal);
+        }
+        return TryDisplayValue(display, unit, out value);
+    }
+
+    private static bool HwInfoPlausible(string id, double value) => id switch
+    {
+        "cpu-load" or "gpu-load" or "memory-usage" => value is >= 0 and <= 100,
+        "gpu-temperature" => value is >= -40 and <= 150,
+        "gpu-clock" or "gpu-memory-clock" => value is >= 0 and <= 30000,
+        "gpu-vram-used" or "memory-used" => value is >= 0 and <= 1L << 50,
+        "gpu-vram-total" or "memory-total" => value is > 0 and <= 1L << 50,
+        _ => Plausible(id, value)
+    };
 
     private static bool TryReadAfterburner(Dictionary<string, SensorReading> readings, DateTimeOffset now)
     {

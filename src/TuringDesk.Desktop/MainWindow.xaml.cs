@@ -48,6 +48,7 @@ public partial class MainWindow : Window
     private bool shuttingDown;
     private bool canClose;
     private bool monitoringStarted, startupUpdating;
+    private bool hwInfoLaunchRequested;
     private bool? lightMode;
 
     public MainWindow() : this(false) { }
@@ -90,6 +91,7 @@ public partial class MainWindow : Window
         BrightnessValue.Text = $"{settings.Brightness}%";
         AutoWake.IsChecked = settings.AutoWake;
         SilentLogin.IsChecked = settings.SilentLogin;
+        PreferHwInfo.IsChecked = settings.PreferHwInfo;
         var appearance = settings.Appearance switch
         {
             AppearanceMode.Light => LightTheme,
@@ -99,6 +101,7 @@ public partial class MainWindow : Window
         appearance.IsChecked = true;
         ready = true;
         RefreshStartupTemplateControls();
+        UpdateHwInfoNote();
 
         timer.Tick += (_, _) => StartSample();
         saveTimer.Tick += (_, _) => SavePreferences();
@@ -125,6 +128,7 @@ public partial class MainWindow : Window
         StartSample();
         if (settings.AutoWake) StartDisplay();
         _ = CheckStartupAsync();
+        if (settings.PreferHwInfo) _ = StartHwInfoAsync();
     }
 
     private void StartSample()
@@ -140,10 +144,12 @@ public partial class MainWindow : Window
     {
         try
         {
-            var result = await Task.Run(telemetry.Read);
+            var preferHwInfo = settings.PreferHwInfo;
+            var result = await Task.Run(() => telemetry.Read(preferHwInfo));
             if (shuttingDown)
                 return;
             latest = result;
+            UpdateHwInfoNote();
             history.Add(latest);
             history.RemoveAll(previous => (latest.Time - previous.Time).TotalSeconds > 60);
             SensorStatus.Text = $"实时传感器 · {Metrics.All.Count(metric => Metrics.Number(metric.Id, latest).HasValue)} / {Metrics.All.Count}";
@@ -354,6 +360,36 @@ public partial class MainWindow : Window
         if (!ready) return;
         settings = settings with { SilentLogin = SilentLogin.IsChecked == true };
         ScheduleSave();
+    }
+
+    private async void HwInfoChanged(object sender, RoutedEventArgs e)
+    {
+        if (!ready) return;
+        settings = settings with { PreferHwInfo = PreferHwInfo.IsChecked == true };
+        ScheduleSave();
+        UpdateHwInfoNote();
+        if (settings.PreferHwInfo) await StartHwInfoAsync();
+    }
+
+    private async Task StartHwInfoAsync()
+    {
+        PreferHwInfo.IsEnabled = false;
+        try { hwInfoLaunchRequested = await Task.Run(LoginStartup.StartHwInfo); }
+        catch (Exception error) { Debug.WriteLine(error); hwInfoLaunchRequested = false; }
+        finally
+        {
+            PreferHwInfo.IsEnabled = true;
+            UpdateHwInfoNote();
+        }
+    }
+
+    private void UpdateHwInfoNote()
+    {
+        var message = !settings.PreferHwInfo ? "启用后优先读取 HWiNFO 导出的数据。"
+            : latest.External?.HwInfoConnected == true ? "HWiNFO 已连接。缺少的指标会使用其他来源。"
+            : hwInfoLaunchRequested ? "已请求启动。若没有读数，请检查 HWiNFO 的小工具导出。"
+            : "暂用其他来源。在 HWiNFO 中启用自动启动和小工具导出。";
+        if (HwInfoNote.Text != message) HwInfoNote.Text = message;
     }
 
     private void RefreshStartupTemplateControls()
