@@ -25,13 +25,19 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 
 也可以「复制 AI 提示词」，在你使用的 AI 中填写需求，然后复制返回的 JSON。在软件里点「导入剪贴板 JSON」，确认后「应用到副屏」。布局导入和持久化在本机完成。可从 [布局模板](docs/layout-template.json) 手动修改。
 
-「坐标画布」以左上角为原点，按像素编辑当前方向的 480×800 或 800×480 面板。支持卡片、进度条、圆形统计、折线、数字、自定义文字和背景块，并可选本地图片作为底图。拖动选框定位或缩放，也可输入坐标和尺寸。按 Ctrl 多选可对齐或统一宽高。横竖屏独立保存，手动编辑与 AI 使用同一份 [画布模板](docs/canvas-template.json)。
+「坐标画布」以左上角为原点，按像素编辑当前方向的 480×800 或 800×480 面板。支持卡片、进度条、细进度条、圆形统计、折线、数字、自定义文字和背景块，并可选本地图片作为底图。拖动选框定位或缩放，也可输入坐标和尺寸。按 Ctrl 多选可对齐或统一宽高。横竖屏独立保存，手动编辑与 AI 使用同一份 [画布模板](docs/canvas-template.json)。
 
 ### 5 寸竖屏示例
 
-[Ryzen 7 7800X3D + RTX 4070 Ti SUPER 布局 JSON](docs/themes/7800x3d-4070-ti-super.json) · [示例读数预览](docs/themes/7800x3d-4070-ti-super.png)
+| Ryzen 7 7800X3D + RTX 4070 Ti SUPER | 布局 | 示例读数 |
+| --- | --- | --- |
+| 黑色版 | [JSON](docs/themes/7800x3d-4070-ti-super-dark.json) | [预览](docs/themes/7800x3d-4070-ti-super-dark.png) |
+| 白色版 | [JSON](docs/themes/7800x3d-4070-ti-super-light.json) | [预览](docs/themes/7800x3d-4070-ti-super-light.png) |
+| 初版 | [JSON](docs/themes/7800x3d-4070-ti-super.json) | [预览](docs/themes/7800x3d-4070-ti-super.png) |
 
 将副屏设为竖屏，复制 JSON 文件内容，在「坐标画布 → 导入 JSON」中预览，确认后点「应用到副屏」。型号和内存规格可在画布中编辑。模板内的两根内存条按 LibreHardwareMonitor 报告的序号排列。只有数据源能读取对应 DIMM 的温度时才会显示数值。
+
+黑白版的 CPU、GPU 和内存占用都使用细进度条。开启组件的「颜色随读数渐变」后，数值在设定量程内从青绿经琥珀渐变到红色。可以在组件属性中调整量程。未取得读数时显示「—」，进度条只保留底轨。
 
 ## 管理员与登录启动
 

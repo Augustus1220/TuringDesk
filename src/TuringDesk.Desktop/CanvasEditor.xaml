@@ -70,6 +70,7 @@
                         <Button Content="背景块" Tag="Background" Click="AddClick" Margin="0,0,3,5"/>
                         <Button Content="图片底图" Click="PictureClick" Margin="3,0,0,5"/>
                     </UniformGrid>
+                    <Button Content="细进度条" Tag="Meter" Click="AddClick" Margin="0,0,0,5"/>
                     <TextBlock Text="组件 · Ctrl 多选" Style="{StaticResource Caption}" Margin="0,9,0,6"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
@@ -138,6 +139,8 @@
                             <StackPanel Margin="0,0,4,0"><TextBlock Text="量程下限" Style="{StaticResource Caption}"/><TextBox x:Name="MinValue" Style="{StaticResource Input}"/></StackPanel>
                             <StackPanel Margin="4,0,0,0"><TextBlock Text="量程上限" Style="{StaticResource Caption}"/><TextBox x:Name="MaxValue" Style="{StaticResource Input}"/></StackPanel>
                         </UniformGrid>
+                        <CheckBox x:Name="ColorByReading" Style="{StaticResource Switch}" Content="颜色随读数渐变"
+                                  ToolTip="颜色按量程从青绿经琥珀渐变到红色"/>
                         <Button Content="更新组件属性" Click="UpdateClick"/>
                     </StackPanel>
                     <TextBlock Text="画布设置" FontSize="16" FontWeight="SemiBold" Margin="0,13,0,0"/>

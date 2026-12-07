@@ -93,6 +93,12 @@ Expect(Metrics.Number("gpu-voltage", sample) == 0.912, "Canvas chart uses the co
 var canvas = new CanvasLayout(480, 800, [new(WidgetKind.Line, 10, 10, 200, 140, "cpu-temperature")]);
 Expect(CanvasLayout.Parse(canvas.ToJson(), 480, 800).Widgets[0].Metric == "cpu-temperature",
     "New sensor survives layout JSON round-trip");
+Expect(!CanvasLayout.Parse(canvas.ToJson(), 480, 800).Widgets[0].ColorByValue,
+    "Existing widgets retain fixed colors");
+var coloredMeter = new CanvasWidget(WidgetKind.Meter, 20, 140, 416, 18, "gpu-load", ColorByValue: true);
+var meterLayout = canvas with { Widgets = [coloredMeter] };
+Expect(CanvasLayout.Parse(meterLayout.ToJson(), 480, 800).Widgets[0] == coloredMeter,
+    "Pressure meter retains its type, sensor and color behavior after import");
 Console.WriteLine("External sensor and layout checks passed.");
 
 if (args.Contains("--live"))

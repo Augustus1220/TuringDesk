@@ -14,23 +14,32 @@ internal static class CanvasArtwork
 {
     private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal,
         FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly (Color Low, Color Mid, Color High) DarkRamp =
+        (Color.FromRgb(114, 224, 193), Color.FromRgb(255, 192, 114), Color.FromRgb(255, 121, 140));
+    private static readonly (Color Low, Color Mid, Color High) LightRamp =
+        (Color.FromRgb(5, 118, 95), Color.FromRgb(147, 82, 13), Color.FromRgb(179, 39, 63));
+    private static readonly Brush DarkTrack = FrozenBrush(Color.FromRgb(42, 51, 64));
+    private static readonly Brush LightTrack = FrozenBrush(Color.FromRgb(218, 225, 232));
 
     public static RenderTargetBitmap Render(CanvasLayout layout, Sample sample, IReadOnlyList<Sample> history,
         bool light, BitmapSource? picture)
     {
         var palette = light ? MonochromeTheme.Light : MonochromeTheme.Dark;
+        var background = BrushOr(layout.Background, palette["Background"]);
+        var rgb = background.Color;
+        var lightBackground = 0.2126 * rgb.R + 0.7152 * rgb.G + 0.0722 * rgb.B >= 150;
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
             var bounds = new Rect(0, 0, layout.Width, layout.Height);
-            dc.DrawRectangle(BrushOr(layout.Background, palette["Background"]), null, bounds);
+            dc.DrawRectangle(background, null, bounds);
             if (picture is not null)
                 dc.DrawImage(picture, bounds);
             foreach (var widget in layout.Widgets)
             {
                 var rect = new Rect(widget.X, widget.Y, widget.Width, widget.Height);
                 dc.PushClip(new RectangleGeometry(rect));
-                DrawWidget(dc, rect, widget, palette, sample, history);
+                DrawWidget(dc, rect, widget, palette, sample, history, lightBackground);
                 dc.Pop();
             }
         }
@@ -41,26 +50,50 @@ internal static class CanvasArtwork
     }
 
     private static void DrawWidget(DrawingContext dc, Rect rect, CanvasWidget widget,
-        IReadOnlyDictionary<string, SolidColorBrush> palette, Sample sample, IReadOnlyList<Sample> history)
+        IReadOnlyDictionary<string, SolidColorBrush> palette, Sample sample, IReadOnlyList<Sample> history,
+        bool lightBackground)
     {
         var ink = BrushOr(widget.Color, palette["Text"]);
-        var metric = Metrics.Get(widget.Metric);
-        var current = metric.Format(sample);
-        var title = string.IsNullOrEmpty(widget.Text) ? metric.ScreenLabel : widget.Text;
-        var width = Math.Max(1, rect.Width - 20);
-        var ratio = Metrics.Number(widget.Metric, sample) is double number ? Normalize(number, widget) : 0;
-        var frame = new Pen(palette["Line"], 1);
         if (widget.Kind == WidgetKind.Background)
         {
             dc.DrawRoundedRectangle(BrushOr(widget.Color, palette["Raised"]), null, rect, 10, 10);
             return;
         }
-        if (widget.Kind is WidgetKind.Text or WidgetKind.Number)
+        if (widget.Kind == WidgetKind.Text)
         {
-            Write(dc, widget.Kind == WidgetKind.Text ? widget.Text : current,
+            Write(dc, widget.Text, rect.X + 5, rect.Y + 2, widget.Font, Math.Max(1, rect.Width - 10), ink);
+            return;
+        }
+        var ratio = 0.0;
+        if (Metrics.Number(widget.Metric, sample) is double number && double.IsFinite(number))
+        {
+            ratio = Normalize(number, widget);
+            if (widget.ColorByValue)
+            {
+                var lightInkSurface = widget.Kind is WidgetKind.Number or WidgetKind.Meter
+                    ? lightBackground : ReferenceEquals(palette, MonochromeTheme.Light);
+                ink = ReadingBrush(ratio, lightInkSurface);
+            }
+        }
+        if (widget.Kind == WidgetKind.Meter)
+        {
+            var height = Math.Min(10, rect.Height * 0.5);
+            var bar = new Rect(rect.X, rect.Y + (rect.Height - height) / 2, rect.Width, height);
+            DrawMeter(dc, bar, lightBackground ? LightTrack : DarkTrack, ink, ratio);
+            return;
+        }
+
+        var metric = Metrics.Get(widget.Metric);
+        var current = metric.Format(sample);
+        if (widget.Kind == WidgetKind.Number)
+        {
+            Write(dc, current,
                 rect.X + 5, rect.Y + 2, widget.Font, Math.Max(1, rect.Width - 10), ink);
             return;
         }
+        var title = string.IsNullOrEmpty(widget.Text) ? metric.ScreenLabel : widget.Text;
+        var width = Math.Max(1, rect.Width - 20);
+        var frame = new Pen(palette["Line"], 1);
         dc.DrawRoundedRectangle(palette["Surface"], frame, rect, 12, 12);
         Write(dc, title, rect.X + 10, rect.Y + 7, 13, width, palette["Muted"]);
         var contentTop = rect.Y + 27;
@@ -92,9 +125,7 @@ internal static class CanvasArtwork
         if (widget.Kind == WidgetKind.Progress && rect.Height >= 48)
         {
             var bar = new Rect(rect.X + 10, rect.Bottom - 14, width, 5);
-            dc.DrawRoundedRectangle(palette["Line"], null, bar, 2.5, 2.5);
-            if (ratio > 0)
-                dc.DrawRoundedRectangle(ink, null, new(bar.X, bar.Y, bar.Width * ratio, bar.Height), 2.5, 2.5);
+            DrawMeter(dc, bar, palette["Line"], ink, ratio);
         }
         if (widget.Kind == WidgetKind.Line && rect.Height > widget.Font + 52)
         {
@@ -110,13 +141,13 @@ internal static class CanvasArtwork
             foreach (var point in history)
             {
                 var age = (sample.Time - point.Time).TotalSeconds;
-                if (age is < 0 or > 60 || Metrics.Number(widget.Metric, point) is not double value)
+                if (age is < 0 or > 60 || Metrics.Number(widget.Metric, point) is not double pointValue)
                 {
                     last = null;
                     continue;
                 }
                 var pos = new Point(graph.Right - graph.Width * age / 60,
-                    graph.Bottom - graph.Height * Normalize(value, widget));
+                    graph.Bottom - graph.Height * Normalize(pointValue, widget));
                 if (last is Point from)
                     dc.DrawLine(pen, from, pos);
                 else
@@ -124,6 +155,32 @@ internal static class CanvasArtwork
                 last = pos;
             }
         }
+    }
+
+    private static void DrawMeter(DrawingContext dc, Rect track, Brush trackBrush, Brush fillBrush, double ratio)
+    {
+        var radius = track.Height / 2;
+        dc.DrawRoundedRectangle(trackBrush, null, track, radius, radius);
+        if (ratio > 0)
+            dc.DrawRoundedRectangle(fillBrush, null, new(track.X, track.Y, track.Width * ratio, track.Height),
+                radius, radius);
+    }
+
+    private static SolidColorBrush ReadingBrush(double ratio, bool light)
+    {
+        var (low, mid, high) = light ? LightRamp : DarkRamp;
+        const double midpoint = 0.7;
+        var (from, to, amount) = ratio <= midpoint ? (low, mid, ratio / midpoint)
+                                                  : (mid, high, (ratio - midpoint) / (1 - midpoint));
+        byte Mix(byte start, byte end) => (byte)Math.Round(start + (end - start) * amount);
+        return new SolidColorBrush(Color.FromRgb(Mix(from.R, to.R), Mix(from.G, to.G), Mix(from.B, to.B)));
+    }
+
+    private static SolidColorBrush FrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     public static BitmapSource? DecodePicture(string? picture)
@@ -163,7 +220,7 @@ internal static class CanvasArtwork
     private static double Normalize(double value, CanvasWidget widget) =>
         Math.Clamp((value - widget.Minimum) / (widget.Maximum - widget.Minimum), 0, 1);
 
-    private static Brush BrushOr(string hex, Brush fallback) => string.IsNullOrEmpty(hex)
+    private static SolidColorBrush BrushOr(string hex, SolidColorBrush fallback) => string.IsNullOrEmpty(hex)
         ? fallback : new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
 
     private static void Write(DrawingContext dc, string value, double x, double y, double size,

@@ -71,7 +71,8 @@ internal partial class CanvasEditor : Window
     private static string KindName(WidgetKind kind) => kind switch
     {
         WidgetKind.Card => "卡片", WidgetKind.Progress => "进度条", WidgetKind.Gauge => "圆形统计",
-        WidgetKind.Line => "折线", WidgetKind.Number => "数字", WidgetKind.Text => "文字", _ => "背景块"
+        WidgetKind.Line => "折线", WidgetKind.Number => "数字", WidgetKind.Text => "文字",
+        WidgetKind.Meter => "细进度条", _ => "背景块"
     };
 
     private void Reload(int[] selected)
@@ -113,6 +114,9 @@ internal partial class CanvasEditor : Window
         MinValue.Text = widget.Minimum.ToString(CultureInfo.CurrentCulture);
         MaxValue.Text = widget.Maximum.ToString(CultureInfo.CurrentCulture);
         ColorValue.Text = widget.Color;
+        ColorByReading.Visibility = widget.Kind is WidgetKind.Text or WidgetKind.Background
+            ? Visibility.Collapsed : Visibility.Visible;
+        ColorByReading.IsChecked = widget.ColorByValue;
         MetricBox.SelectedItem = Metrics.Get(widget.Metric);
         MetricBox.ScrollIntoView(MetricBox.SelectedItem);
         loading = false;
@@ -154,10 +158,10 @@ internal partial class CanvasEditor : Window
         var (w, h) = kind switch
         {
             WidgetKind.Gauge => (152, 160), WidgetKind.Progress => (202, 86), WidgetKind.Line => (235, 154),
-            WidgetKind.Text or WidgetKind.Number => (200, 60), _ => (198, 96)
+            WidgetKind.Text or WidgetKind.Number => (200, 60), WidgetKind.Meter => (240, 18), _ => (198, 96)
         };
         var insert = new CanvasWidget(kind, (width - w) / 2, (height - h) / 2, w, h,
-            Text: kind == WidgetKind.Text ? "自定义文字" : "");
+            Text: kind == WidgetKind.Text ? "自定义文字" : "", ColorByValue: kind == WidgetKind.Meter);
         widgets.Add(insert);
         Reload([widgets.Count - 1]);
         Feedback.Text = "可拖动组件，也可在右侧输入坐标。";
@@ -317,7 +321,8 @@ internal partial class CanvasEditor : Window
         var i = selected[0];
         widgets[i] = Fit(widgets[i] with { X = x, Y = y, Width = w, Height = h,
             Metric = (MetricBox.SelectedItem as Metric)?.Id ?? widgets[i].Metric, Font = font,
-            Text = TextValue.Text, Color = color, Minimum = min, Maximum = max });
+            Text = TextValue.Text, Color = color, Minimum = min, Maximum = max,
+            ColorByValue = ColorByReading.IsChecked == true });
         Reload(selected);
         return true;
     }
@@ -377,7 +382,7 @@ internal partial class CanvasEditor : Window
     {
         if (!TryUpdate() || !SetBackground()) return;
         var ids = string.Join(", ", Metrics.All.Select(metric => metric.Id));
-        Copy($"为我的 {width}×{height} 副屏生成 JSON 画布。\n需求：[输入你的布局要求]\n原点左上，坐标和宽高使用整数像素，不超面板边界，宽高至少 16。version 为 2，最多 48 个组件。kind 可选 card、progress、gauge、line、number、text、background。颜色用 #RRGGBB 或空；minimum 小于 maximum；picture 设 null。指标 ID：{ids}。只返回 JSON。\n现有模板：\n{(Current() with { Picture = null }).ToJson()}", "AI 提示词已复制。");
+        Copy($"为我的 {width}×{height} 副屏生成 JSON 画布。\n需求：[输入你的布局要求]\n原点左上，坐标和宽高使用整数像素，不超面板边界，宽高至少 16。version 为 2，最多 48 个组件。kind 可选 card、progress、meter、gauge、line、number、text、background。meter 是不带文字的细进度条。颜色用 #RRGGBB 或空；minimum 小于 maximum；数值组件可选 colorByValue: true，按量程渐变；picture 设 null。指标 ID：{ids}。只返回 JSON。\n现有模板：\n{(Current() with { Picture = null }).ToJson()}", "AI 提示词已复制。");
     }
 
     private void Copy(string text, string message)
