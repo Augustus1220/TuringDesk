@@ -16,8 +16,9 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 | --- | --- | --- |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压，两根 DIMM 的温度 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
 | [MSI Afterburner（小飞机）](https://www.msi.com/Landing/afterburner/graphics-cards) | CPU 温度、频率、封装功耗和 GPU 核心电压 | 保持 Afterburner 运行，并在「设置 → 监控」启用所需指标。TuringDesk 读取监控共享内存 |
+| [HWiNFO](https://www.hwinfo.com/) | CPU 核心电压和 DDR5 DIMM 温度 | 在传感器设置中启用小工具导出，选中 CPU 核心电压（如 `CPU VDDCR_VDD Voltage (SVI3 TFN)`）和各内存条的 `SPD Hub Temperature`，保持 HWiNFO 运行 |
 
-两个来源同时可用时，优先采用 LibreHardwareMonitor。读数取决于硬件、驱动以及数据源导出的指标。没有读数时，布局显示「—」，数据源开启后可自动恢复。
+读数取决于硬件、驱动以及监控工具导出的指标。没有读数时，布局显示「—」，传感器列表会标明数据源的连接状态，并为缺失的 CPU 电压和 DIMM 温度提供说明。
 
 ## 自定义副屏
 
@@ -35,7 +36,7 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 | 白色版 | [JSON](docs/themes/7800x3d-4070-ti-super-light.json) | [预览](docs/themes/7800x3d-4070-ti-super-light.png) |
 | 初版 | [JSON](docs/themes/7800x3d-4070-ti-super.json) | [预览](docs/themes/7800x3d-4070-ti-super.png) |
 
-黑色和白色布局已内置。点主窗口实时预览旁的「模板」，比较两版实时画面后点「应用到副屏」。横屏状态下应用会切换到竖屏。也可以在竖屏坐标画布中点「模板 → 载入画布」，再编辑型号、内存规格或布局。表里的 JSON 可用于分享和手动导入。两根内存条按 LibreHardwareMonitor 报告的序号排列，读取到 DIMM 温度时显示数值。
+黑色和白色布局已内置。点主窗口实时预览旁的「模板」，在模板库选择布局并实时预览，再点「应用到副屏」或「设为开机模板」。当前布局可命名并保存副本。坐标画布的「模板库」可保存正在编辑的布局，也可载入同方向的模板继续调整。内置模板的文字和 CPU、GPU、内存图标都是可编辑组件。表里的 JSON 可用于分享和手动导入。
 
 黑白英文版的 CPU、GPU 和内存占用都使用蓝绿渐变细进度条。温度用低饱和度的冷暖色区分。色彩量程可在组件属性中调整。未取得读数时显示「—」，进度条只保留底轨。内存和显存容量按 1024 进位，界面统一标为 GB。
 

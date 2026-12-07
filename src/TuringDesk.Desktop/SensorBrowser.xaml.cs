@@ -39,9 +39,9 @@ internal partial class SensorBrowser : Window
         lastSampleTime = sample.Time;
         foreach (var row in rows)
             row.Update(sample);
-        Sources.Text = $"LibreHardwareMonitor {Status(sample.External?.LibreConnected)}  ·  MSI Afterburner {Status(sample.External?.AfterburnerConnected)}";
+        Sources.Text = $"LibreHardwareMonitor {Status(sample.External?.LibreConnected)}  ·  小飞机 {Status(sample.External?.AfterburnerConnected)}  ·  HWiNFO {Status(sample.External?.HwInfoConnected)}";
         Summary.Text = canAdd ? $"{rows.Count(row => row.Value != "—")} / {rows.Length} 项有读数"
-                              : "当前画布已满（最多 48 个组件）";
+                              : $"当前画布已满（最多 {CanvasLayout.MaxWidgets} 个组件）";
     }
 
     private static string Status(bool? available) => available == true ? "已连接" : "未连接";
@@ -97,8 +97,9 @@ internal partial class SensorBrowser : Window
         {
             var reading = sample.Sensor(Id);
             var value = metric.Format(sample);
-            var source = reading?.Source ?? metric.Provider;
-            var details = reading is { Channel.Length: > 0 } data ? $"{source} · {data.Channel}" : source;
+            var hint = value == "—" ? MissingSensorHint(sample) : null;
+            var source = reading?.Source ?? (hint is null ? metric.Provider : "缺少数据");
+            var details = reading is { Channel.Length: > 0 } data ? $"{source} · {data.Channel}" : hint ?? source;
             var displaySource = DisplayProvider(source);
             if ((Value, Source, Details) == (value, displaySource, details))
                 return;
@@ -108,5 +109,16 @@ internal partial class SensorBrowser : Window
 
         private static string DisplayProvider(string source) =>
             source.Replace("/ " + ExternalSensors.Afterburner, "/ 小飞机", StringComparison.Ordinal);
+
+        private string? MissingSensorHint(Sample sample)
+        {
+            if (Id is not ("cpu-voltage" or "dimm-1-temperature" or "dimm-2-temperature"))
+                return null;
+            if (sample.External is { LibreConnected: true } or { HwInfoConnected: true })
+                return "已连接的数据源尚未提供这个读数。检查监控工具中的核心电压或对应内存条的 SPD 温度。";
+            if (Id == "cpu-voltage" && sample.External?.AfterburnerConnected == true)
+                return "已连接的小飞机未导出 CPU 核心电压。可使用 LibreHardwareMonitor 或 HWiNFO。";
+            return "需要启用 LibreHardwareMonitor 的 Web Server 或 HWiNFO 的传感器小工具导出。";
+        }
     }
 }

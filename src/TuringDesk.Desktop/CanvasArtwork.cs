@@ -65,7 +65,13 @@ internal static class CanvasArtwork
         }
         if (widget.Kind == WidgetKind.Text)
         {
-            Write(dc, widget.Text, rect.X + 5, rect.Y + 2, widget.Font, Math.Max(1, rect.Width - 10), ink);
+            Write(dc, widget.Text, rect.X + 5, rect.Y + 2, widget.Font, Math.Max(1, rect.Width - 10), ink,
+                right: widget.AlignRight);
+            return;
+        }
+        if (widget.Kind == WidgetKind.Icon)
+        {
+            DrawHardwareIcon(dc, rect, widget.Text, ink);
             return;
         }
         var ratio = 0.0;
@@ -227,6 +233,52 @@ internal static class CanvasArtwork
 
     private static double Normalize(double value, CanvasWidget widget) =>
         Math.Clamp((value - widget.Minimum) / (widget.Maximum - widget.Minimum), 0, 1);
+
+    private static void DrawHardwareIcon(DrawingContext dc, Rect rect, string icon, SolidColorBrush ink)
+    {
+        const int size = 48;
+        var scale = Math.Min(rect.Width, rect.Height) / size;
+        dc.PushTransform(new TranslateTransform(rect.X + (rect.Width - size * scale) / 2,
+            rect.Y + (rect.Height - size * scale) / 2));
+        dc.PushTransform(new ScaleTransform(scale, scale));
+        var colour = ink.Color;
+        var background = new SolidColorBrush(Color.FromArgb(45, colour.R, colour.G, colour.B));
+        dc.DrawRoundedRectangle(background, null, new Rect(0, 0, size, size), 10, 10);
+        var outline = new Pen(ink, 1.5);
+        if (icon == "cpu")
+        {
+            dc.DrawRoundedRectangle(null, outline, new Rect(13, 13, 22, 22), 4, 4);
+            dc.DrawRoundedRectangle(null, outline, new Rect(19, 19, 10, 10), 2, 2);
+            for (var pin = 17; pin <= 31; pin += 7)
+            {
+                dc.DrawLine(outline, new Point(pin, 8), new Point(pin, 13));
+                dc.DrawLine(outline, new Point(pin, 35), new Point(pin, 40));
+                dc.DrawLine(outline, new Point(8, pin), new Point(13, pin));
+                dc.DrawLine(outline, new Point(35, pin), new Point(40, pin));
+            }
+        }
+        else if (icon == "gpu")
+        {
+            dc.DrawRoundedRectangle(null, outline, new Rect(8, 13, 33, 21), 4, 4);
+            dc.DrawLine(outline, new Point(5, 11), new Point(5, 36));
+            dc.DrawEllipse(null, outline, new Point(17, 23.5), 5, 5);
+            dc.DrawEllipse(null, outline, new Point(31, 23.5), 5, 5);
+            dc.DrawLine(outline, new Point(14, 26), new Point(20, 21));
+            dc.DrawLine(outline, new Point(28, 26), new Point(34, 21));
+            dc.DrawLine(outline, new Point(12, 37), new Point(27, 37));
+        }
+        else
+        {
+            for (var row = 12; row <= 26; row += 14)
+            {
+                dc.DrawRoundedRectangle(null, outline, new Rect(6, row, 36, 10), 2, 2);
+                for (var chip = 11; chip <= 31; chip += 10)
+                    dc.DrawRoundedRectangle(ink, null, new Rect(chip, row + 2, 6, 6), 1, 1);
+            }
+        }
+        dc.Pop();
+        dc.Pop();
+    }
 
     private static SolidColorBrush BrushOr(string hex, SolidColorBrush fallback) => string.IsNullOrEmpty(hex)
         ? fallback : new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));

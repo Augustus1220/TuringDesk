@@ -28,6 +28,18 @@ Expect(readings["cpu-clock"].Value == 4700, "Average clock preferred to an indiv
 Expect(readings["cpu-voltage"].Value == 1.181, "CPU core volts retained");
 Expect(readings["cpu-package-power"].Value == 55.5, "CPU package power distinct from CPU cores");
 
+using var alternateLibre = JsonDocument.Parse("""
+    {"Children":[
+      {"SensorId":"/lpc/board/voltage/0","Text":"Vcore","Value":"1.100 V"},
+      {"SensorId":"/amdcpu/0/voltage/0","Text":"CPU Core Voltage (SVI3 TFN)","Value":"1181 mV"},
+      {"SensorId":"/amdcpu/0/voltage/1","Text":"Core VID","RawValue":1.325}
+    ]}
+    """);
+var alternateReadings = new Dictionary<string, SensorReading>();
+Expect(ExternalSensors.ReadLibre(alternateLibre.RootElement, alternateReadings) &&
+       alternateReadings["cpu-voltage"] == new SensorReading(1.181, ExternalSensors.Libre, "CPU Core Voltage (SVI3 TFN)"),
+    "Zen 4 telemetry in millivolts overrides motherboard Vcore and excludes VID");
+
 using var dimmJson = JsonDocument.Parse("""
     {"Children": [
       {"HardwareId":"/memory/dimm/83","Children":[
@@ -55,6 +67,20 @@ dimmReadings.Clear();
 Expect(ExternalSensors.ReadLibre(partialDimm.RootElement, dimmReadings) &&
        !dimmReadings.ContainsKey("dimm-1-temperature") && dimmReadings["dimm-2-temperature"].Value == 43.5,
     "A DIMM with no reading keeps its own slot");
+
+var gadget = new Dictionary<string, string>
+{
+    ["Sensor0"] = "CPU [#0]: AMD Ryzen 7 7800X3D: Enhanced",
+    ["Label0"] = "CPU VDDCR_VDD Voltage (SVI3 TFN)", ["Value0"] = "1,181 V",
+    ["Sensor1"] = "DDR5 DIMM [#2]", ["Label1"] = "SPD Hub Temperature", ["Value1"] = "43.5 ℃",
+    ["Sensor2"] = "DDR5 DIMM [#1]", ["Label2"] = "SPD Hub Temperature", ["Value2"] = "41.0 °C",
+    ["Sensor3"] = "GPU [#0]", ["Label3"] = "DIMM Temperature", ["Value3"] = "90.0 °C",
+};
+Expect(ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), dimmReadings) &&
+       dimmReadings["cpu-voltage"] == new SensorReading(1.181, ExternalSensors.HwInfo,
+           "CPU [#0]: AMD Ryzen 7 7800X3D: Enhanced · CPU VDDCR_VDD Voltage (SVI3 TFN)") &&
+       dimmReadings["dimm-1-temperature"].Value == 41 && dimmReadings["dimm-2-temperature"].Source == ExternalSensors.HwInfo,
+    "HWiNFO resolves core voltage and two separate DIMM values without using GPU temperatures");
 
 const int headerSize = 32;
 const int entrySize = 1324;

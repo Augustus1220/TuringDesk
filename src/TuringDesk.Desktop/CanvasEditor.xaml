@@ -48,7 +48,7 @@
         </Grid.ColumnDefinitions>
         <DockPanel Grid.ColumnSpan="3" Margin="2,0,2,12" Background="Transparent" MouseLeftButtonDown="MoveWindow">
             <Button DockPanel.Dock="Right" Click="ImportClick" Content="导入 JSON" Margin="7,0,0,0"/>
-            <Button x:Name="TemplateButton" DockPanel.Dock="Right" Click="ChooseTemplate" Content="模板" Margin="7,0,0,0"/>
+            <Button DockPanel.Dock="Right" Click="ChooseTemplate" Content="模板库" Margin="7,0,0,0"/>
             <Button DockPanel.Dock="Right" Click="CopyClick" Content="复制布局" Margin="7,0,0,0"/>
             <Button DockPanel.Dock="Right" Click="PromptClick" Content="复制 AI 提示词" Margin="7,0,0,0"/>
             <StackPanel>
@@ -71,7 +71,10 @@
                         <Button Content="背景块" Tag="Background" Click="AddClick" Margin="0,0,3,5"/>
                         <Button Content="图片底图" Click="PictureClick" Margin="3,0,0,5"/>
                     </UniformGrid>
-                    <Button Content="细进度条" Tag="Meter" Click="AddClick" Margin="0,0,0,5"/>
+                    <UniformGrid Columns="2">
+                        <Button Content="细进度条" Tag="Meter" Click="AddClick" Margin="0,0,3,5"/>
+                        <Button Content="硬件图标" Tag="Icon" Click="AddClick" Margin="3,0,0,5"/>
+                    </UniformGrid>
                     <TextBlock Text="组件 · Ctrl 多选" Style="{StaticResource Caption}" Margin="0,9,0,6"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
@@ -130,7 +133,7 @@
                             <StackPanel Margin="0,0,4,0"><TextBlock Text="宽度" Style="{StaticResource Caption}"/><TextBox x:Name="WValue" Style="{StaticResource Input}"/></StackPanel>
                             <StackPanel Margin="4,0,0,0"><TextBlock Text="高度" Style="{StaticResource Caption}"/><TextBox x:Name="HValue" Style="{StaticResource Input}"/></StackPanel>
                         </UniformGrid>
-                        <TextBlock Text="文字 / 标签" Style="{StaticResource Caption}"/>
+                        <TextBlock x:Name="TextLabel" Text="文字 / 标签" Style="{StaticResource Caption}"/>
                         <TextBox x:Name="TextValue" Style="{StaticResource Input}" MaxLength="96" Margin="0,0,0,6"/>
                         <UniformGrid Columns="2" Margin="0,0,0,6">
                             <StackPanel Margin="0,0,4,0"><TextBlock Text="字号" Style="{StaticResource Caption}"/><TextBox x:Name="FontValue" Style="{StaticResource Input}"/></StackPanel>
@@ -142,6 +145,7 @@
                         </UniformGrid>
                         <CheckBox x:Name="ColorByReading" Style="{StaticResource Switch}" Content="颜色随读数渐变"
                                   ToolTip="按量程渐变，温度采用柔和冷暖色，其他指标采用蓝绿过渡"/>
+                        <CheckBox x:Name="RightAligned" Style="{StaticResource Switch}" Content="文字右对齐"/>
                         <Button Content="更新组件属性" Click="UpdateClick"/>
                     </StackPanel>
                     <TextBlock Text="画布设置" FontSize="16" FontWeight="SemiBold" Margin="0,13,0,0"/>

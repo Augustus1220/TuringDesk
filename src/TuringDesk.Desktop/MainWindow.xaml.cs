@@ -434,10 +434,18 @@ public partial class MainWindow : Window
 
     private void BrowseTemplates(object sender, RoutedEventArgs e)
     {
-        var gallery = new TemplateGallery(() => (latest, history), lightMode == true, switchOrientation: IsLandscape)
+        var gallery = new TemplateGallery(() => (latest, history), lightMode == true, ActiveCanvas)
             { Owner = this };
-        if (gallery.ShowDialog() == true)
-            ApplyCanvas(gallery.SelectedLayout, horizontal: false);
+        if (gallery.ShowDialog() != true || gallery.SelectedLayout is not { } selected)
+            return;
+        var horizontal = selected.Width > selected.Height;
+        if (gallery.PinSelected)
+        {
+            var orientation = horizontal == IsLandscape ? DisplayOrientation :
+                horizontal ? PanelOrientation.Landscape : PanelOrientation.Portrait;
+            SetPinnedTemplate(new StartupTemplate(orientation, selected));
+        }
+        else ApplyCanvas(selected, horizontal);
     }
 
     private (bool Horizontal, CanvasLayout Design, CanvasLayout Preset) CurrentCanvas()
@@ -471,6 +479,11 @@ public partial class MainWindow : Window
         {
             settings = settings with { LandscapeCanvas = design, LandscapeQuick = false };
             landscapePicture = ReadPicture(design);
+            if (!IsLandscape)
+            {
+                Landscape.IsChecked = true;
+                return;
+            }
         }
         else
         {

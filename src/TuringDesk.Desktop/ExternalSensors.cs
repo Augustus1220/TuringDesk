@@ -2,25 +2,32 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace TuringDesk.Desktop;
 
 internal readonly record struct SensorReading(double Value, string Source, string Channel);
 
 internal sealed record ExternalSample(IReadOnlyDictionary<string, SensorReading> Readings,
-    bool LibreConnected, bool AfterburnerConnected);
+    bool LibreConnected, bool AfterburnerConnected, bool HwInfoConnected = false);
 
 internal sealed class ExternalSensors
 {
     public const string Libre = "LibreHardwareMonitor";
     public const string Afterburner = "MSI Afterburner";
+    public const string HwInfo = "HWiNFO";
+    public const string CpuVoltageSources = Libre + " / " + Afterburner + " / " + HwInfo;
+    public const string DimmSources = Libre + " / " + HwInfo;
     private static readonly Uri LibreEndpoint = new("http://127.0.0.1:8085/data.json");
     private static readonly HttpClient LibreHttp = new(new HttpClientHandler
     {
@@ -34,6 +41,7 @@ internal sealed class ExternalSensors
 
     private DateTimeOffset retryLibre;
     private DateTimeOffset retryAfterburner;
+    private DateTimeOffset retryHwInfo;
 
     public ExternalSample Read()
     {
@@ -41,9 +49,11 @@ internal sealed class ExternalSensors
         var now = DateTimeOffset.UtcNow;
         var libre = now >= retryLibre && TryReadLibre(readings);
         var afterburner = now >= retryAfterburner && TryReadAfterburner(readings, now);
+        var hwInfo = now >= retryHwInfo && TryReadHwInfo(readings);
         if (!libre && now >= retryLibre) retryLibre = now.AddSeconds(10);
         if (!afterburner && now >= retryAfterburner) retryAfterburner = now.AddSeconds(5);
-        return new(readings, libre, afterburner);
+        if (!hwInfo && now >= retryHwInfo) retryHwInfo = now.AddSeconds(10);
+        return new(readings, libre, afterburner, hwInfo);
     }
 
     private static bool TryReadLibre(Dictionary<string, SensorReading> readings)
@@ -83,17 +93,18 @@ internal sealed class ExternalSensors
                     dimms[sensorSlot] = new(temperature, Libre, name);
                 continue;
             }
-            if (parts is not ["", var hardware, "0", var type, _])
+            var motherboardVcore = parts.Length >= 5 && parts[1] == "lpc" &&
+                parts[^2] == "voltage" && IsMotherboardVcore(name);
+            if (!motherboardVcore && parts is not ["", _, "0", _, _])
                 continue;
-            var metric = (hardware, type, name) switch
+            var metric = motherboardVcore ? ("cpu-voltage", "V", 2) : (parts[1], parts[^2], name) switch
             {
                 ("amdcpu" or "intelcpu", "temperature", "CPU Package" or "Core (Tctl/Tdie)") => ("cpu-temperature", "°C", 0),
                 ("amdcpu" or "intelcpu", "temperature", "Core (Tdie)" or "Core Average") => ("cpu-temperature", "°C", 1),
                 ("amdcpu" or "intelcpu", "clock", "Cores (Average)" or "Core Average") => ("cpu-clock", "MHz", 0),
                 ("amdcpu" or "intelcpu", "clock", "Core #1" or "CPU Core #1") => ("cpu-clock", "MHz", 1),
                 ("amdcpu" or "intelcpu", "power", "Package" or "CPU Package") => ("cpu-package-power", "W", 0),
-                ("amdcpu" or "intelcpu", "voltage", "CPU Core" or "CPU Core Voltage" or "Core (SVI2 TFN)" or
-                    "CPU VDDCR_VDD Voltage (SVI3 TFN)") => ("cpu-voltage", "V", 0),
+                ("amdcpu" or "intelcpu", "voltage", _) when IsCpuCoreVoltage(name) => ("cpu-voltage", "V", 0),
                 ("gpu-nvidia", "voltage", "GPU Core") => ("gpu-voltage", "V", 0),
                 ("gpu-amd" or "gpu-intel", "voltage", "GPU Core") => ("gpu-voltage", "V", 1),
                 _ => default
@@ -104,15 +115,28 @@ internal sealed class ExternalSensors
             priorities[key] = metric.Item3;
             readings[key] = new(value, Libre, name);
         }
+        AddDimmReadings(dimms.Values, readings);
+        return hasSensors;
+    }
+
+    private static bool IsCpuCoreVoltage(string label) => label.Trim().ToUpperInvariant() is
+        "CPU CORE" or "CPU CORE VOLTAGE" or "CPU VOLTAGE" or "CORE (SVI2 TFN)" or "CORE (SVI3 TFN)" or
+        "CPU CORE VOLTAGE (SVI2 TFN)" or "CPU CORE VOLTAGE (SVI3 TFN)" or
+        "CPU VDDCR_VDD VOLTAGE (SVI3 TFN)" or "VDDCR_VDD VOLTAGE (SVI3 TFN)";
+
+    private static bool IsMotherboardVcore(string label) => label.Trim().ToUpperInvariant() is
+        "VCORE" or "CPU VCORE" or "CPU CORE VOLTAGE";
+
+    private static void AddDimmReadings(IEnumerable<SensorReading?> slots, Dictionary<string, SensorReading> readings)
+    {
         var index = 0;
-        foreach (var reading in dimms.Values)
+        foreach (var reading in slots)
         {
             if (++index > 2)
                 break;
             if (reading is { } value)
                 readings[$"dimm-{index}-temperature"] = value;
         }
-        return hasSensors;
     }
 
     private static bool TryDimmSlot(string slot, out int number) =>
@@ -135,17 +159,105 @@ internal sealed class ExternalSensors
 
     private static bool TryLibreValue(JsonElement node, string unit, out double value)
     {
+        if (node.TryGetProperty("RawValue", out var raw))
+        {
+            if (raw.ValueKind == JsonValueKind.Number && raw.TryGetDouble(out value))
+                return true;
+            if (raw.ValueKind == JsonValueKind.String && TryDisplayValue(raw.GetString(), unit, out value))
+                return true;
+        }
+        return TryDisplayValue(StringProperty(node, "Value"), unit, out value);
+    }
+
+    private static bool TryDisplayValue(string? text, string unit, out double value)
+    {
         value = 0;
-        if (!node.TryGetProperty("RawValue", out var raw))
+        if (text is null) return false;
+        text = text.Trim().Replace("℃", "°C", StringComparison.Ordinal);
+        var suffix = unit == "V" && text.EndsWith("mV", StringComparison.OrdinalIgnoreCase) ? "mV" : unit;
+        if (!text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             return false;
-        if (raw.ValueKind == JsonValueKind.Number)
-            return raw.TryGetDouble(out value);
-        if (raw.ValueKind != JsonValueKind.String || raw.GetString() is not { } text ||
-            !text.EndsWith(unit, StringComparison.OrdinalIgnoreCase))
+        var number = text[..^suffix.Length].Trim().Replace(',', '.');
+        if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
             return false;
-        // v0.9.6 formats the raw value in the provider's culture, followed by the unit.
-        var number = text[..^unit.Length].Trim().Replace(',', '.');
-        return double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        if (suffix == "mV") value /= 1000;
+        return true;
+    }
+
+    private static bool TryReadHwInfo(Dictionary<string, SensorReading> readings)
+    {
+        const string path = @"Software\HWiNFO64\VSB";
+        try
+        {
+            using var user = Registry.CurrentUser.OpenSubKey(path);
+            using var machine = Registry.LocalMachine.OpenSubKey(path);
+            if (user is null && machine is null) return false;
+            var processes = Process.GetProcessesByName("HWiNFO64");
+            try
+            {
+                if (processes.Length == 0) return false;
+                var userRead = ReadRecentHwInfo(user, readings);
+                var machineRead = ReadRecentHwInfo(machine, readings);
+                return userRead || machineRead;
+            }
+            finally
+            {
+                foreach (var process in processes) process.Dispose();
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
+    private static bool ReadRecentHwInfo(RegistryKey? key, Dictionary<string, SensorReading> readings)
+    {
+        if (key is null || RegQueryInfoKey(key.Handle, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, out var lastWrite) != 0)
+            return false;
+        var age = DateTime.UtcNow.ToFileTimeUtc() - lastWrite;
+        return age >= 0 && age <= TimeSpan.FromMinutes(2).Ticks &&
+            ReadHwInfo(key.GetValueNames(), name => key.GetValue(name) as string, readings);
+    }
+
+    [DllImport("advapi32.dll", EntryPoint = "RegQueryInfoKeyW")]
+    private static extern int RegQueryInfoKey(SafeRegistryHandle key, nint className, nint classLength,
+        nint reserved, nint subkeys, nint maxSubkeyLength, nint maxClassLength, nint values,
+        nint maxValueNameLength, nint maxValueLength, nint securityDescriptor, out long lastWrite);
+
+    internal static bool ReadHwInfo(IEnumerable<string> names, Func<string, string?> get,
+        Dictionary<string, SensorReading> readings)
+    {
+        var found = false;
+        var dimms = new SortedDictionary<string, SensorReading?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in names)
+        {
+            if (!key.StartsWith("Sensor", StringComparison.OrdinalIgnoreCase) ||
+                !int.TryParse(key.AsSpan(6), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                continue;
+            var index = key[6..];
+            var group = get(key);
+            var label = get("Label" + index);
+            if (string.IsNullOrWhiteSpace(group) || string.IsNullOrWhiteSpace(label))
+                continue;
+            found = true;
+            var display = get("Value" + index);
+            var description = $"{group} · {label}";
+            if (group.StartsWith("CPU [#", StringComparison.OrdinalIgnoreCase) && IsCpuCoreVoltage(label) &&
+                TryDisplayValue(display, "V", out var voltage) && Plausible("cpu-voltage", voltage))
+                readings.TryAdd("cpu-voltage", new(voltage, HwInfo, description));
+
+            if (group.Contains("DIMM", StringComparison.OrdinalIgnoreCase) &&
+                (label.Equals("SPD Hub Temperature", StringComparison.OrdinalIgnoreCase) ||
+                 label.Equals("DIMM Temperature", StringComparison.OrdinalIgnoreCase)) &&
+                TryDisplayValue(display, "°C", out var temperature) && temperature is >= -40 and <= 125)
+                dimms.TryAdd(group, new SensorReading(temperature, HwInfo, description));
+        }
+        var existingDimms = (readings.ContainsKey("dimm-1-temperature") ? 1 : 0) +
+                            (readings.ContainsKey("dimm-2-temperature") ? 1 : 0);
+        if (Math.Min(dimms.Count, 2) > existingDimms)
+            AddDimmReadings(dimms.Values, readings);
+        return found;
     }
 
     private static bool TryReadAfterburner(Dictionary<string, SensorReading> readings, DateTimeOffset now)
@@ -189,22 +301,23 @@ internal sealed class ExternalSensors
             var offset = headerSize + (long)i * entrySize;
             var source = view.ReadUInt32(offset + sourceOffset);
             var channel = view.ReadUInt32(offset + gpuOffset);
+            var name = ReadString(offset);
             var id = (source, channel) switch
             {
                 (0x40, 0) => "gpu-voltage",
                 (0x80, uint.MaxValue) => "cpu-temperature",
                 (0xA0, uint.MaxValue) => "cpu-clock",
                 (0x100, uint.MaxValue) => "cpu-package-power",
+                _ when channel == uint.MaxValue && IsCpuCoreVoltage(name) => "cpu-voltage",
                 _ => null
             };
             if (id is null || readings.ContainsKey(id) || read.ContainsKey(id))
                 continue;
-            var name = ReadString(offset);
             var unit = ReadString(offset + fieldSize);
             double value = view.ReadSingle(offset + dataOffset);
             var validUnit = id switch
             {
-                "gpu-voltage" => unit is "V" or "mV",
+                "gpu-voltage" or "cpu-voltage" => unit is "V" or "mV",
                 "cpu-temperature" => unit is "C" or "°C",
                 "cpu-clock" => unit == "MHz",
                 _ => unit == "W" && (name.Equals("CPU power", StringComparison.OrdinalIgnoreCase) ||

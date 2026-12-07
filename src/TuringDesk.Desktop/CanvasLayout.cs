@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 
 namespace TuringDesk.Desktop;
 
-internal enum WidgetKind { Card, Progress, Gauge, Line, Number, Text, Background, Meter }
+internal enum WidgetKind { Card, Progress, Gauge, Line, Number, Text, Background, Meter, Icon }
 
 internal sealed record CanvasWidget(WidgetKind Kind, int X, int Y, int Width, int Height,
     string Metric = "cpu-load", string Text = "", string Color = "", int Font = 28,
@@ -19,7 +19,7 @@ internal sealed record CanvasWidget(WidgetKind Kind, int X, int Y, int Width, in
 internal sealed record CanvasLayout(int Width, int Height, CanvasWidget[] Widgets,
     string Background = "", string? Picture = null, int Version = 2)
 {
-    public const int MaxWidgets = 48;
+    public const int MaxWidgets = 64;
 
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -43,11 +43,14 @@ internal sealed record CanvasLayout(int Width, int Height, CanvasWidget[] Widget
         w.Width <= width && w.Height <= height && w.X >= 0 && w.Y >= 0 &&
         w.X <= width - w.Width && w.Y <= height - w.Height &&
         w.Font is >= 8 and <= 96 && w.Text is { Length: <= 96 } && !w.Text.Any(char.IsControl) &&
+        (w.Kind != WidgetKind.Icon || IsIcon(w.Text)) &&
         Metrics.IsKnown(w.Metric) && ValidColor(w.Color) && double.IsFinite(w.Minimum) &&
         double.IsFinite(w.Maximum) && double.IsFinite(w.Maximum - w.Minimum) && w.Maximum > w.Minimum;
 
     public static bool ValidColor(string? value) =>
         value is "" || value is { Length: 7 } && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
+
+    public static bool IsIcon(string name) => name is "cpu" or "gpu" or "memory";
 
     public string ToJson() => JsonSerializer.Serialize(this, Format);
 
@@ -61,7 +64,7 @@ internal sealed record CanvasLayout(int Width, int Height, CanvasWidget[] Widget
             json = json[(newline + 1)..^3].Trim();
         var layout = JsonSerializer.Deserialize<CanvasLayout>(json, Format);
         if (layout?.Fits(width, height) != true)
-            throw new FormatException($"布局必须为 {width}×{height}、版本 2、最多 48 个合法组件。");
+            throw new FormatException($"布局必须为 {width}×{height}、版本 2、最多 {MaxWidgets} 个合法组件。");
         return layout;
     }
 
