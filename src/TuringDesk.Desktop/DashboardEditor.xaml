@@ -1,0 +1,57 @@
+<Window x:Class="TuringDesk.Desktop.DashboardEditor" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="自定义副屏" Width="690" SizeToContent="Height" MaxHeight="690"
+        WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Background}" Foreground="{DynamicResource Text}"
+        FontFamily="Segoe UI, Microsoft YaHei UI" UseLayoutRounding="True">
+    <Border Style="{StaticResource Card}" Margin="1">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <DockPanel Background="Transparent" MouseLeftButtonDown="TitleDrag">
+                    <Button DockPanel.Dock="Right" Content="关闭" IsCancel="True" Padding="12,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="自定义副屏" FontSize="23" FontWeight="SemiBold"/>
+                        <TextBlock Text="保留两条负载曲线，下面三张卡片由你选择。" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <TextBlock Text="副屏标题" Style="{StaticResource Caption}" Margin="0,16,0,5"/>
+                <TextBox x:Name="TitleInput" Style="{StaticResource Input}" MaxLength="24"
+                         AutomationProperties.Name="副屏标题"/>
+
+                <TextBlock Text="选择要编辑的卡片" Style="{StaticResource Caption}" Margin="0,15,0,5"/>
+                <UniformGrid Columns="3">
+                    <RadioButton x:Name="SlotOne" Tag="0" GroupName="Slot" Style="{StaticResource Segment}"
+                                 Checked="SlotChanged" Margin="0,0,4,0"/>
+                    <RadioButton x:Name="SlotTwo" Tag="1" GroupName="Slot" Style="{StaticResource Segment}"
+                                 Checked="SlotChanged" Margin="4,0,4,0"/>
+                    <RadioButton x:Name="SlotThree" Tag="2" GroupName="Slot" Style="{StaticResource Segment}"
+                                 Checked="SlotChanged" Margin="4,0,0,0"/>
+                </UniformGrid>
+                <TextBlock Text="指标" Style="{StaticResource Caption}" Margin="0,12,0,6"/>
+                <WrapPanel x:Name="Choices"/>
+
+                <Border Background="{DynamicResource Raised}" CornerRadius="12" Padding="12" Margin="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock Text="AI 布局模板" FontWeight="SemiBold"/>
+                        <TextBlock Text="复制提示词给你常用的 AI，改完后把 JSON 导入这里。" Style="{StaticResource Caption}"
+                                   Margin="0,4,0,9"/>
+                        <WrapPanel>
+                            <Button Content="复制 AI 提示词" Click="CopyPrompt" Margin="0,0,8,0"/>
+                            <Button Content="复制当前 JSON" Click="CopyJson" Margin="0,0,8,0"/>
+                            <Button Content="导入剪贴板 JSON" Click="ImportJson"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <DockPanel Margin="0,12,0,0">
+                    <Button DockPanel.Dock="Right" Content="应用到副屏" Style="{StaticResource Confirm}" Click="Apply"
+                            Margin="12,0,0,0" MinWidth="114"/>
+                    <TextBlock x:Name="Feedback" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                               VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</Window>

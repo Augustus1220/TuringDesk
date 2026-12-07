@@ -32,7 +32,8 @@ internal sealed class PanelArtwork
         GpuLine = Stroke(Secondary, 2.5);
     }
 
-    public RenderTargetBitmap Render(PanelOrientation orientation, Sample data, IReadOnlyList<Sample> history)
+    public RenderTargetBitmap Render(PanelOrientation orientation, Sample data, IReadOnlyList<Sample> history,
+        DashboardLayout layout)
     {
         var landscape = orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
         var (width, height) = landscape ? (800, 480) : (480, 800);
@@ -41,7 +42,7 @@ internal sealed class PanelArtwork
         {
             dc.DrawRectangle(Background, null, new(0, 0, width, height));
             dc.DrawEllipse(Accent, null, new(30, 38), 4, 4);
-            Label(dc, "TURINGDESK", 43, 21, 24, Text, true);
+            Label(dc, layout.Title, 43, 21, 24, Text, true, maxWidth: width - 150);
             Label(dc, data.Time == default ? "—" : data.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                 width - 24, 27, 16, Muted, alignRight: true);
             dc.DrawLine(Line, new(25, 68), new(width - 25, 68));
@@ -49,17 +50,17 @@ internal sealed class PanelArtwork
             {
                 Chart(dc, new(24, 85, 370, 244), "CPU", data.Cpu, null, Accent, CpuLine, history, false);
                 Chart(dc, new(406, 85, 370, 244), "GPU", data.Gpu, data.GpuTemperature, Secondary, GpuLine, history, true);
-                Metric(dc, new(24, 343, 241, 111), "MEMORY", Percent(data.Memory), Accent);
-                Metric(dc, new(279, 343, 241, 111), "DOWNLOAD", Rate(data.Download), Muted);
-                Metric(dc, new(534, 343, 242, 111), "UPLOAD", Rate(data.Upload), Muted);
+                Card(dc, new(24, 343, 241, 111), layout, 0, data);
+                Card(dc, new(279, 343, 241, 111), layout, 1, data);
+                Card(dc, new(534, 343, 242, 111), layout, 2, data);
             }
             else
             {
                 Chart(dc, new(24, 85, 432, 224), "CPU", data.Cpu, null, Accent, CpuLine, history, false);
                 Chart(dc, new(24, 325, 432, 224), "GPU", data.Gpu, data.GpuTemperature, Secondary, GpuLine, history, true);
-                Metric(dc, new(24, 565, 432, 96), "MEMORY", Percent(data.Memory), Accent);
-                Metric(dc, new(24, 674, 209, 98), "DOWNLOAD", Rate(data.Download), Muted);
-                Metric(dc, new(247, 674, 209, 98), "UPLOAD", Rate(data.Upload), Muted);
+                Card(dc, new(24, 565, 432, 96), layout, 0, data);
+                Card(dc, new(24, 674, 209, 98), layout, 1, data);
+                Card(dc, new(247, 674, 209, 98), layout, 2, data);
             }
         }
         var frame = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
@@ -112,29 +113,27 @@ internal sealed class PanelArtwork
         Label(dc, "0–100%", graph.Right, rect.Bottom - 26, 12, Muted, alignRight: true);
     }
 
-    private void Metric(DrawingContext dc, Rect rect, string title, string value, Brush accent)
+    private void Card(DrawingContext dc, Rect rect, DashboardLayout layout, int slot, Sample sample)
     {
+        var metric = Metrics.Get(layout.Cards[slot]);
         dc.DrawRoundedRectangle(Surface, Line, rect, 14, 14);
-        Label(dc, title, rect.Left + 16, rect.Top + 13, 15, accent, true);
-        Label(dc, value, rect.Left + 16, rect.Top + 35, 26, Text, true);
+        Label(dc, metric.ScreenLabel, rect.Left + 16, rect.Top + 13, 15, slot == 0 ? Accent : Muted, true);
+        Label(dc, metric.Format(sample), rect.Left + 16, rect.Top + 35, 26, Text, true);
     }
 
     private static string Percent(double? value) => value is double number ? $"{number:0}%" : "—";
 
-    private static string Rate(double? value) => value switch
-    {
-        null => "—",
-        >= 1024 * 1024 * 1024 => $"{value / (1024 * 1024 * 1024):0.0} GB/s",
-        >= 1024 * 1024 => $"{value / (1024 * 1024):0.0} MB/s",
-        >= 1024 => $"{value / 1024:0.0} KB/s",
-        _ => $"{value:0} B/s",
-    };
-
     private static void Label(DrawingContext dc, string text, double x, double y, double size, Brush brush,
-        bool bold = false, bool alignRight = false)
+        bool bold = false, bool alignRight = false, double? maxWidth = null)
     {
         var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             bold ? Bold : Regular, size, brush, 1);
+        if (maxWidth is double width)
+        {
+            label.MaxTextWidth = width;
+            label.MaxLineCount = 1;
+            label.Trimming = TextTrimming.CharacterEllipsis;
+        }
         dc.DrawText(label, new(x - (alignRight ? label.Width : 0), y));
     }
 

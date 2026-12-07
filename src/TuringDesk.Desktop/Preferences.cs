@@ -8,7 +8,8 @@ using TuringDesk.Protocol;
 namespace TuringDesk.Desktop;
 
 internal sealed record Preferences(PanelOrientation Orientation = PanelOrientation.Portrait,
-    int Brightness = 20, bool AutoWake = false, AppearanceMode Appearance = AppearanceMode.System)
+    int Brightness = 20, bool AutoWake = false, AppearanceMode Appearance = AppearanceMode.System,
+    DashboardLayout? Layout = null)
 {
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

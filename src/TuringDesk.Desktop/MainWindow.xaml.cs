@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private readonly Forms.NotifyIcon tray;
     private readonly Drawing.Icon icon;
     private Preferences settings;
+    private DashboardLayout layout;
     private Sample latest;
     private CancellationTokenSource? transferCancellation;
     private Task? transfer;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         settings = Preferences.Load();
+        layout = settings.Layout is { IsValid: true } configured ? configured : DashboardLayout.Default;
         ApplyTheme();
         InitializeComponent();
         using (var iconStream = Application.GetResourceStream(new Uri("Assets/TuringDesk.ico", UriKind.Relative)).Stream)
@@ -141,7 +143,7 @@ public partial class MainWindow : Window
         if (!IsVisible && !send)
             return;
         var frame = (lightMode == true ? PanelArtwork.Light : PanelArtwork.Dark)
-            .Render(settings.Orientation, latest, history);
+            .Render(settings.Orientation, latest, history, layout);
         if (IsVisible)
         {
             PanelPreview.Width = frame.PixelWidth;
@@ -249,7 +251,7 @@ public partial class MainWindow : Window
     {
         PanelStatus.Text = status;
         PanelDetail.Text = detail;
-        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, online ? "Accent" : "Muted");
+        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, online ? "Success" : "Muted");
         WakeButton.IsEnabled = !wantedOn && !shuttingDown;
         OffButton.IsEnabled = wantedOn && !shuttingDown;
         OffButton.Content = wantedOn && !online ? "停止连接" : "关闭副屏";
@@ -292,6 +294,17 @@ public partial class MainWindow : Window
         ScheduleSave();
         if (ApplyTheme())
             DrawAndQueue();
+    }
+
+    private void EditDashboard(object sender, RoutedEventArgs e)
+    {
+        var editor = new DashboardEditor(layout) { Owner = this };
+        if (editor.ShowDialog() != true)
+            return;
+        layout = editor.Result;
+        settings = settings with { Layout = layout };
+        ScheduleSave();
+        DrawAndQueue();
     }
 
     private bool ApplyTheme()

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "title": "GAMING",
+  "cards": [
+    "gpu-vram-used",
+    "gpu-memory-clock",
+    "gpu-power"
+  ]
+}

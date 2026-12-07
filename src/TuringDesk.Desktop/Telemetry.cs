@@ -9,7 +9,9 @@ using System.Runtime.InteropServices;
 namespace TuringDesk.Desktop;
 
 internal readonly record struct Sample(DateTime Time, double? Cpu, double? Gpu,
-    double? GpuTemperature, double? Memory, double? Download, double? Upload);
+    double? GpuTemperature, double? Memory, double? Download, double? Upload,
+    double? GpuClock, double? GpuMemoryClock, double? GpuVramUsed, double? GpuVramTotal,
+    double? GpuPower, double? RamUsed, double? RamTotal);
 
 internal sealed class Telemetry : IDisposable
 {
@@ -49,6 +51,7 @@ internal sealed class Telemetry : IDisposable
         }
         double? load = null;
         double? temperature = null;
+        double? coreClock = null, memoryClock = null, vramUsed = null, vramTotal = null, watts = null;
         if (gpu != 0)
         {
             try
@@ -57,6 +60,14 @@ internal sealed class Telemetry : IDisposable
                     load = rates.Gpu;
                 if (nvmlDeviceGetTemperature(gpu, 0, out var degrees) == 0)
                     temperature = degrees;
+                if (nvmlDeviceGetClockInfo(gpu, 0, out var graphicsMhz) == 0)
+                    coreClock = graphicsMhz;
+                if (nvmlDeviceGetClockInfo(gpu, 2, out var memoryMhz) == 0)
+                    memoryClock = memoryMhz;
+                if (nvmlDeviceGetMemoryInfo(gpu, out var vram) == 0)
+                    (vramUsed, vramTotal) = (vram.Used, vram.Total);
+                if (nvmlDeviceGetPowerUsage(gpu, out var milliwatts) == 0)
+                    watts = milliwatts / 1000.0;
             }
             catch (EntryPointNotFoundException)
             {
@@ -64,7 +75,10 @@ internal sealed class Telemetry : IDisposable
             }
         }
         var (download, upload) = NetworkRates();
-        return new(DateTime.Now, cpu, load, temperature, ram, download, upload);
+        return new(DateTime.Now, cpu, load, temperature, ram, download, upload,
+            coreClock, memoryClock, vramUsed, vramTotal, watts,
+            ram.HasValue ? memory.TotalPhysical - memory.AvailablePhysical : null,
+            ram.HasValue ? memory.TotalPhysical : null);
     }
 
     public void Dispose()
@@ -127,6 +141,9 @@ internal sealed class Telemetry : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct GpuRates { public uint Gpu, Memory; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GpuMemory { public ulong Total, Free, Used; }
+
     [DllImport("kernel32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
@@ -143,6 +160,12 @@ internal sealed class Telemetry : IDisposable
     private static extern int nvmlDeviceGetUtilizationRates(nint device, out GpuRates rates);
     [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlDeviceGetTemperature(nint device, uint sensor, out uint value);
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetClockInfo(nint device, uint clockDomain, out uint value);
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetMemoryInfo(nint device, out GpuMemory memory);
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetPowerUsage(nint device, out uint milliwatts);
     [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlShutdown();
 }
