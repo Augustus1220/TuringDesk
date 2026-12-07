@@ -50,6 +50,7 @@ internal partial class CanvasEditor : Window
         picture = design.Picture;
         InitializeComponent();
         CanvasDescription.Text = $"{width} × {height} px · 左上角 (0, 0)";
+        TemplateButton.Visibility = height > width ? Visibility.Visible : Visibility.Collapsed;
         HitCanvas.Width = CanvasImage.Width = Outline.Width = width;
         HitCanvas.Height = CanvasImage.Height = Outline.Height = height;
         CanvasColor.Text = background;
@@ -364,6 +365,15 @@ internal partial class CanvasEditor : Window
     }
 
     private void DefaultClick(object sender, RoutedEventArgs e) => Load(defaultDesign);
+
+    private void ChooseTemplate(object sender, RoutedEventArgs e)
+    {
+        var gallery = new TemplateGallery(readings, light, editing: true) { Owner = this };
+        if (gallery.ShowDialog() != true)
+            return;
+        Load(gallery.SelectedLayout);
+        Feedback.Text = "模板已载入，可调整后应用到副屏。";
+    }
 
     private void Load(CanvasLayout design)
     {

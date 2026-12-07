@@ -376,9 +376,19 @@ public partial class MainWindow : Window
 
     private void EditCanvas(object sender, RoutedEventArgs e) => OpenCanvas();
 
+    private bool IsLandscape => settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
+
+    private void BrowseTemplates(object sender, RoutedEventArgs e)
+    {
+        var gallery = new TemplateGallery(() => (latest, history), lightMode == true, switchOrientation: IsLandscape)
+            { Owner = this };
+        if (gallery.ShowDialog() == true)
+            ApplyCanvas(gallery.SelectedLayout, horizontal: false);
+    }
+
     private (bool Horizontal, CanvasLayout Design, CanvasLayout Preset) CurrentCanvas()
     {
-        var horizontal = settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
+        var horizontal = IsLandscape;
         var preset = CanvasLayout.FromQuick(horizontal ? 800 : 480, horizontal ? 480 : 800, layout);
         var design = (horizontal ? settings.LandscapeCanvas : settings.PortraitCanvas) ?? preset;
         return (horizontal, design, preset);
@@ -395,16 +405,26 @@ public partial class MainWindow : Window
         }
         var editor = new CanvasEditor(design, preset, lightMode == true, () => (latest, history),
             selectLast: sensor is not null) { Owner = this };
-        if (editor.ShowDialog() != true) return;
+        if (editor.ShowDialog() == true)
+            ApplyCanvas(editor.Result, horizontal);
+    }
+
+    private void ApplyCanvas(CanvasLayout design, bool horizontal)
+    {
         if (horizontal)
         {
-            settings = settings with { LandscapeCanvas = editor.Result, LandscapeQuick = false };
-            landscapePicture = ReadPicture(editor.Result);
+            settings = settings with { LandscapeCanvas = design, LandscapeQuick = false };
+            landscapePicture = ReadPicture(design);
         }
         else
         {
-            settings = settings with { PortraitCanvas = editor.Result, PortraitQuick = false };
-            portraitPicture = ReadPicture(editor.Result);
+            settings = settings with { PortraitCanvas = design, PortraitQuick = false };
+            portraitPicture = ReadPicture(design);
+            if (IsLandscape)
+            {
+                Portrait.IsChecked = true;
+                return;
+            }
         }
         ScheduleSave();
         DrawAndQueue();

@@ -14,5 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="../TuringDesk.Protocol/TuringDesk.Protocol.csproj" />
     <Resource Include="Assets/TuringDesk.png;Assets/TuringDesk.ico" />
+    <EmbeddedResource Include="../../docs/themes/7800x3d-4070-ti-super-dark.json;../../docs/themes/7800x3d-4070-ti-super-light.json"
+                      LogicalName="TuringDesk.Templates.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
