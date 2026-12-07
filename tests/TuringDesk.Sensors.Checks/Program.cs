@@ -99,6 +99,12 @@ var coloredMeter = new CanvasWidget(WidgetKind.Meter, 20, 140, 416, 18, "gpu-loa
 var meterLayout = canvas with { Widgets = [coloredMeter] };
 Expect(CanvasLayout.Parse(meterLayout.ToJson(), 480, 800).Widgets[0] == coloredMeter,
     "Pressure meter retains its type, sensor and color behavior after import");
+const double gb = 1024 * 1024 * 1024;
+var capacities = sample with { RamTotal = 32 * gb, GpuVramTotal = 16 * gb };
+Expect(Metrics.Get("gpu-vram-total").Format(capacities) == "16 GB" &&
+       Metrics.Get("memory-total").Format(capacities) == "32 GB" &&
+       Metrics.Number("gpu-vram-total", capacities) == 16,
+    "Capacity uses the requested GB label and keeps the chart quantity");
 Console.WriteLine("External sensor and layout checks passed.");
 
 if (args.Contains("--live"))

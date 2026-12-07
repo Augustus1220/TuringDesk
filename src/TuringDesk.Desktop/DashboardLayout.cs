@@ -12,11 +12,13 @@ internal sealed record Metric(string Id, string Label, string ScreenLabel, Func<
 
 internal static class Metrics
 {
+    private const double BytesPerCapacityUnit = 1024 * 1024 * 1024;
+
     public static readonly IReadOnlyList<Metric> All =
     [
         new("memory-usage", "内存使用率", "MEMORY LOAD", s => Unit(s.Memory, "%")),
-        new("memory-used", "内存已用", "RAM USED", s => GiB(s.RamUsed)),
-        new("memory-total", "内存容量", "RAM TOTAL", s => GiB(s.RamTotal)),
+        new("memory-used", "内存已用", "RAM USED", s => Capacity(s.RamUsed)),
+        new("memory-total", "内存容量", "RAM TOTAL", s => Capacity(s.RamTotal)),
         External("dimm-1-temperature", "内存条 1 温度", "DIMM 1 TEMP", " °C", "0.0", ExternalSensors.Libre),
         External("dimm-2-temperature", "内存条 2 温度", "DIMM 2 TEMP", " °C", "0.0", ExternalSensors.Libre),
         new("download", "下载速度", "DOWNLOAD", s => Rate(s.Download)),
@@ -30,8 +32,8 @@ internal static class Metrics
         new("gpu-temperature", "GPU 温度", "GPU TEMP", s => Unit(s.GpuTemperature, " °C"), "NVIDIA NVML"),
         new("gpu-clock", "GPU 核心频率", "GPU CLOCK", s => Unit(s.GpuClock, " MHz"), "NVIDIA NVML"),
         new("gpu-memory-clock", "显存频率", "MEMORY CLOCK", s => Unit(s.GpuMemoryClock, " MHz"), "NVIDIA NVML"),
-        new("gpu-vram-used", "显存已用", "VRAM USED", s => GiB(s.GpuVramUsed), "NVIDIA NVML"),
-        new("gpu-vram-total", "显存容量", "VRAM TOTAL", s => GiB(s.GpuVramTotal), "NVIDIA NVML"),
+        new("gpu-vram-used", "显存已用", "VRAM USED", s => Capacity(s.GpuVramUsed), "NVIDIA NVML"),
+        new("gpu-vram-total", "显存容量", "VRAM TOTAL", s => Capacity(s.GpuVramTotal), "NVIDIA NVML"),
         new("gpu-power", "GPU 功耗", "GPU POWER", s => Unit(s.GpuPower, " W", "0.0"), "NVIDIA NVML"),
         External("gpu-voltage", "GPU 核心电压", "GPU VOLTAGE", " V", "0.000"),
     ];
@@ -43,11 +45,11 @@ internal static class Metrics
     public static double? Number(string id, Sample sample) => id switch
     {
         "cpu-load" => sample.Cpu, "gpu-load" => sample.Gpu, "gpu-temperature" => sample.GpuTemperature,
-        "memory-usage" => sample.Memory, "memory-used" => sample.RamUsed / 1073741824.0,
-        "memory-total" => sample.RamTotal / 1073741824.0,
+        "memory-usage" => sample.Memory, "memory-used" => sample.RamUsed / BytesPerCapacityUnit,
+        "memory-total" => sample.RamTotal / BytesPerCapacityUnit,
         "download" => sample.Download / 1048576.0, "upload" => sample.Upload / 1048576.0,
         "gpu-clock" => sample.GpuClock, "gpu-memory-clock" => sample.GpuMemoryClock,
-        "gpu-vram-used" => sample.GpuVramUsed / 1073741824.0, "gpu-vram-total" => sample.GpuVramTotal / 1073741824.0,
+        "gpu-vram-used" => sample.GpuVramUsed / BytesPerCapacityUnit, "gpu-vram-total" => sample.GpuVramTotal / BytesPerCapacityUnit,
         "gpu-power" => sample.GpuPower, _ => sample.Sensor(id)?.Value
     };
 
@@ -67,7 +69,7 @@ internal static class Metrics
     private static string Unit(double? value, string suffix, string format = "0") =>
         value is double number ? number.ToString(format) + suffix : "—";
 
-    private static string GiB(double? value) => Unit(value / (1024 * 1024 * 1024), " GiB", "0.0");
+    private static string Capacity(double? value) => Unit(value / BytesPerCapacityUnit, " GB", "0.#");
 
     private static string Rate(double? value) => value switch
     {

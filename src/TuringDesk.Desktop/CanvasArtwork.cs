@@ -12,12 +12,16 @@ namespace TuringDesk.Desktop;
 
 internal static class CanvasArtwork
 {
-    private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal,
+    private static readonly Typeface Face = new(new FontFamily("Segoe UI, Microsoft YaHei UI"), FontStyles.Normal,
         FontWeights.SemiBold, FontStretches.Normal);
-    private static readonly (Color Low, Color Mid, Color High) DarkRamp =
-        (Color.FromRgb(114, 224, 193), Color.FromRgb(255, 192, 114), Color.FromRgb(255, 121, 140));
-    private static readonly (Color Low, Color Mid, Color High) LightRamp =
-        (Color.FromRgb(5, 118, 95), Color.FromRgb(147, 82, 13), Color.FromRgb(179, 39, 63));
+    private static readonly (Color Low, Color High) DarkLoad =
+        (Color.FromRgb(143, 189, 252), Color.FromRgb(129, 220, 183));
+    private static readonly (Color Low, Color High) LightLoad =
+        (Color.FromRgb(45, 96, 165), Color.FromRgb(23, 109, 78));
+    private static readonly (Color Low, Color High) DarkTemperature =
+        (Color.FromRgb(182, 206, 221), Color.FromRgb(221, 193, 183));
+    private static readonly (Color Low, Color High) LightTemperature =
+        (Color.FromRgb(73, 96, 117), Color.FromRgb(119, 92, 87));
     private static readonly Brush DarkTrack = FrozenBrush(Color.FromRgb(42, 51, 64));
     private static readonly Brush LightTrack = FrozenBrush(Color.FromRgb(218, 225, 232));
 
@@ -72,7 +76,8 @@ internal static class CanvasArtwork
             {
                 var lightInkSurface = widget.Kind is WidgetKind.Number or WidgetKind.Meter
                     ? lightBackground : ReferenceEquals(palette, MonochromeTheme.Light);
-                ink = ReadingBrush(ratio, lightInkSurface);
+                var temperature = widget.Metric.EndsWith("-temperature", StringComparison.Ordinal);
+                ink = ReadingBrush(ratio, lightInkSurface, temperature);
             }
         }
         if (widget.Kind == WidgetKind.Meter)
@@ -166,13 +171,16 @@ internal static class CanvasArtwork
                 radius, radius);
     }
 
-    private static SolidColorBrush ReadingBrush(double ratio, bool light)
+    private static SolidColorBrush ReadingBrush(double ratio, bool light, bool temperature)
     {
-        var (low, mid, high) = light ? LightRamp : DarkRamp;
-        const double midpoint = 0.7;
-        var (from, to, amount) = ratio <= midpoint ? (low, mid, ratio / midpoint)
-                                                  : (mid, high, (ratio - midpoint) / (1 - midpoint));
-        byte Mix(byte start, byte end) => (byte)Math.Round(start + (end - start) * amount);
+        var (from, to) = (light, temperature) switch
+        {
+            (true, true) => LightTemperature,
+            (true, false) => LightLoad,
+            (false, true) => DarkTemperature,
+            _ => DarkLoad
+        };
+        byte Mix(byte start, byte end) => (byte)Math.Round(start + (end - start) * ratio);
         return new SolidColorBrush(Color.FromRgb(Mix(from.R, to.R), Mix(from.G, to.G), Mix(from.B, to.B)));
     }
 

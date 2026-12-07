@@ -140,7 +140,7 @@
                             <StackPanel Margin="4,0,0,0"><TextBlock Text="量程上限" Style="{StaticResource Caption}"/><TextBox x:Name="MaxValue" Style="{StaticResource Input}"/></StackPanel>
                         </UniformGrid>
                         <CheckBox x:Name="ColorByReading" Style="{StaticResource Switch}" Content="颜色随读数渐变"
-                                  ToolTip="颜色按量程从青绿经琥珀渐变到红色"/>
+                                  ToolTip="按量程渐变，温度采用柔和冷暖色，其他指标采用蓝绿过渡"/>
                         <Button Content="更新组件属性" Click="UpdateClick"/>
                     </StackPanel>
                     <TextBlock Text="画布设置" FontSize="16" FontWeight="SemiBold" Margin="0,13,0,0"/>
