@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Security.Cryptography;
 
 namespace TuringDesk.Desktop;
 
@@ -22,6 +24,39 @@ internal static class LoginStartup
         dynamic folder = scheduler.GetFolder("\\");
         try { return (bool)folder.GetTask(TaskName(identity)).Enabled; }
         catch (COMException error) when (error.HResult == FileNotFound) { return false; }
+    }
+
+    public static bool RefreshIfEnabled()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        dynamic scheduler = OpenScheduler();
+        dynamic folder = scheduler.GetFolder("\\");
+        dynamic task;
+        try { task = folder.GetTask(TaskName(identity)); }
+        catch (COMException error) when (error.HResult == FileNotFound) { return false; }
+        if (!(bool)task.Enabled)
+            return false;
+
+        string registeredExe = task.Definition.Actions.Item(1).Path;
+        var runningDll = Path.Combine(AppContext.BaseDirectory, "TuringDesk.dll");
+        var registeredDll = Path.ChangeExtension(registeredExe, ".dll");
+        if (!runningDll.Equals(registeredDll, StringComparison.OrdinalIgnoreCase) &&
+            IsNewerBuild(runningDll, registeredDll))
+            SetEnabled(true);
+        return true;
+    }
+
+    private static bool IsNewerBuild(string source, string installed)
+    {
+        if (!File.Exists(installed)) return true;
+        var sourceVersion = FileVersionInfo.GetVersionInfo(source);
+        var installedVersion = FileVersionInfo.GetVersionInfo(installed);
+        var current = new Version(sourceVersion.FileMajorPart, sourceVersion.FileMinorPart,
+            sourceVersion.FileBuildPart, sourceVersion.FilePrivatePart);
+        var previous = new Version(installedVersion.FileMajorPart, installedVersion.FileMinorPart,
+            installedVersion.FileBuildPart, installedVersion.FilePrivatePart);
+        return current > previous || current == previous &&
+            File.GetLastWriteTimeUtc(source) > File.GetLastWriteTimeUtc(installed);
     }
 
     public static void SetEnabled(bool enabled)
@@ -74,25 +109,28 @@ internal static class LoginStartup
     {
         // A highest-privilege scheduled task must not execute files from the portable workspace.
         var product = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "TuringDesk");
-        var target = Path.Combine(product, "Startup");
-        foreach (var directory in new[] { product, target })
+        var startup = Path.Combine(product, "Startup");
+        var source = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+        using var binary = File.OpenRead(Path.Combine(source, "TuringDesk.dll"));
+        var build = Convert.ToHexString(SHA256.HashData(binary)).ToLowerInvariant();
+        var target = Path.Combine(startup, build);
+        foreach (var directory in new[] { product, startup, target })
         {
             Directory.CreateDirectory(directory);
             if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("启动目录不能是链接。");
         }
-        var source = Path.GetFullPath(AppContext.BaseDirectory);
         var exe = Path.Combine(target, "TuringDesk.exe");
-        if (source.TrimEnd(Path.DirectorySeparatorChar).Equals(target, StringComparison.OrdinalIgnoreCase))
+        if (source.Equals(target, StringComparison.OrdinalIgnoreCase))
             return exe;
         foreach (var file in new[] { "TuringDesk.exe", "TuringDesk.dll", "TuringDesk.deps.json",
             "TuringDesk.runtimeconfig.json", "TuringDesk.Protocol.dll", "System.IO.Ports.dll" })
             CopyFile(source, target, file);
-        var runtime = Path.Combine(source, "runtimes", "win", "lib");
+        var runtime = Path.Combine(source, "runtimes");
         if (Directory.Exists(runtime))
         {
-            foreach (var folder in Directory.EnumerateDirectories(runtime))
-                CopyFile(source, target, Path.Combine("runtimes", "win", "lib", Path.GetFileName(folder), "System.IO.Ports.dll"));
+            foreach (var library in Directory.EnumerateFiles(runtime, "*.dll", SearchOption.AllDirectories))
+                CopyFile(source, target, Path.GetRelativePath(source, library));
         }
         return exe;
     }

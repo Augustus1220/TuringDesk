@@ -33,7 +33,8 @@ public partial class MainWindow : Window
     private readonly Drawing.Icon icon;
     private Preferences settings;
     private DashboardLayout layout;
-    private BitmapSource? portraitPicture, landscapePicture;
+    private BitmapSource? portraitPicture, landscapePicture, startupPicture;
+    private StartupTemplate? startupTemplate;
     private Sample latest;
     private CancellationTokenSource? transferCancellation;
     private Task? transfer;
@@ -49,7 +50,9 @@ public partial class MainWindow : Window
     private bool monitoringStarted, startupUpdating;
     private bool? lightMode;
 
-    public MainWindow()
+    public MainWindow() : this(false) { }
+
+    internal MainWindow(bool startup)
     {
         settings = Preferences.Load();
         layout = settings.Layout is { IsValid: true } configured ? configured : DashboardLayout.Default;
@@ -60,6 +63,8 @@ public partial class MainWindow : Window
         };
         portraitPicture = ReadPicture(settings.PortraitCanvas);
         landscapePicture = ReadPicture(settings.LandscapeCanvas);
+        startupTemplate = startup ? settings.PinnedTemplate : null;
+        startupPicture = ReadPicture(startupTemplate?.Canvas);
         ApplyTheme();
         InitializeComponent();
         using (var iconStream = Application.GetResourceStream(new Uri("Assets/TuringDesk.ico", UriKind.Relative)).Stream)
@@ -73,7 +78,7 @@ public partial class MainWindow : Window
         tray = new() { Icon = icon, Text = "TuringDesk · 副屏控制台", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => Dispatcher.BeginInvoke(ShowConsole);
 
-        var orientation = settings.Orientation switch
+        var orientation = DisplayOrientation switch
         {
             PanelOrientation.ReversePortrait => ReversePortrait,
             PanelOrientation.Landscape => Landscape,
@@ -93,6 +98,7 @@ public partial class MainWindow : Window
         };
         appearance.IsChecked = true;
         ready = true;
+        RefreshStartupTemplateControls();
 
         timer.Tick += (_, _) => StartSample();
         saveTimer.Tick += (_, _) => SavePreferences();
@@ -157,13 +163,11 @@ public partial class MainWindow : Window
         var send = wantedOn && transfer is not { IsCompleted: false } && Stopwatch.GetTimestamp() >= retryAt;
         if (!IsVisible && !send)
             return;
-        var horizontal = settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
-        var custom = horizontal
-            ? settings.LandscapeQuick ? null : settings.LandscapeCanvas
-            : settings.PortraitQuick ? null : settings.PortraitCanvas;
+        var custom = ActiveCanvas;
+        var picture = startupTemplate is not null ? startupPicture : IsLandscape ? landscapePicture : portraitPicture;
         var frame = custom is null
-            ? (lightMode == true ? PanelArtwork.Light : PanelArtwork.Dark).Render(settings.Orientation, latest, history, layout)
-            : CanvasArtwork.Render(custom, latest, history, lightMode == true, horizontal ? landscapePicture : portraitPicture);
+            ? (lightMode == true ? PanelArtwork.Light : PanelArtwork.Dark).Render(DisplayOrientation, latest, history, layout)
+            : CanvasArtwork.Render(custom, latest, history, lightMode == true, picture);
         if (IsVisible)
         {
             PanelPreview.Width = frame.PixelWidth;
@@ -174,7 +178,7 @@ public partial class MainWindow : Window
         if (!send)
             return;
         frame.CopyPixels(output, frame.PixelWidth * 4, 0);
-        transfer = SendAsync(settings);
+        transfer = SendAsync(settings with { Orientation = DisplayOrientation });
     }
 
     private async Task SendAsync(Preferences request)
@@ -283,6 +287,8 @@ public partial class MainWindow : Window
             !Enum.TryParse<PanelOrientation>(tag, out var orientation))
             return;
         settings = settings with { Orientation = orientation };
+        startupTemplate = null;
+        RefreshStartupTemplateControls();
         ScheduleSave();
         DrawAndQueue();
     }
@@ -309,7 +315,12 @@ public partial class MainWindow : Window
     {
         startupUpdating = true;
         LoginLaunch.IsEnabled = false;
-        try { LoginLaunch.IsChecked = await Task.Run(LoginStartup.IsEnabled); }
+        try
+        {
+            LoginLaunch.IsChecked = await Task.Run(LoginStartup.IsEnabled);
+            if (LoginLaunch.IsChecked == true)
+                await Task.Run(LoginStartup.RefreshIfEnabled);
+        }
         catch (Exception error) { StartupNote.Text = "暂时无法读取 Windows 自启状态。"; Debug.WriteLine(error); }
         finally { startupUpdating = false; LoginLaunch.IsEnabled = true; }
     }
@@ -341,6 +352,37 @@ public partial class MainWindow : Window
         ScheduleSave();
     }
 
+    private void RefreshStartupTemplateControls()
+    {
+        var pinned = settings.PinnedTemplate is not null;
+        PinStartup.IsEnabled = ActiveCanvas is not null;
+        ClearStartup.IsEnabled = pinned;
+        StartupTemplateNote.Text = pinned ? "开机模板已固定，临时切换布局不会更改它。"
+            : ActiveCanvas is not null ? "开机模板跟随上次布局，可固定当前模板。"
+            : "应用内置或自定义模板后，即可固定为开机模板。";
+    }
+
+    private void PinStartupClick(object sender, RoutedEventArgs e)
+    {
+        if (ActiveCanvas is not { } canvas) return;
+        SetPinnedTemplate(new StartupTemplate(DisplayOrientation, canvas));
+    }
+
+    private void ClearStartupClick(object sender, RoutedEventArgs e) => SetPinnedTemplate(null);
+
+    private void SetPinnedTemplate(StartupTemplate? template)
+    {
+        var previous = settings;
+        settings = settings with { PinnedTemplate = template };
+        if (TrySavePreferences())
+            RefreshStartupTemplateControls();
+        else
+        {
+            settings = previous;
+            StartupTemplateNote.Text = "开机模板保存失败，请重试。";
+        }
+    }
+
     private void ThemeChanged(object sender, RoutedEventArgs e)
     {
         if (!ready || sender is not RadioButton { Tag: string tag } ||
@@ -359,9 +401,11 @@ public partial class MainWindow : Window
             return;
         layout = editor.Result;
         // The quick editor selects the classic layout for the active screen direction.
-        var horizontal = settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
-        settings = horizontal ? settings with { Layout = layout, LandscapeQuick = true }
-                              : settings with { Layout = layout, PortraitQuick = true };
+        var horizontal = IsLandscape;
+        settings = settings with { Orientation = DisplayOrientation, Layout = layout };
+        startupTemplate = null;
+        settings = horizontal ? settings with { LandscapeQuick = true } : settings with { PortraitQuick = true };
+        RefreshStartupTemplateControls();
         ScheduleSave();
         DrawAndQueue();
     }
@@ -376,7 +420,13 @@ public partial class MainWindow : Window
 
     private void EditCanvas(object sender, RoutedEventArgs e) => OpenCanvas();
 
-    private bool IsLandscape => settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
+    private PanelOrientation DisplayOrientation => startupTemplate?.Orientation ?? settings.Orientation;
+
+    private bool IsLandscape => DisplayOrientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
+
+    private CanvasLayout? ActiveCanvas => startupTemplate?.Canvas ?? (IsLandscape
+        ? settings.LandscapeQuick ? null : settings.LandscapeCanvas
+        : settings.PortraitQuick ? null : settings.PortraitCanvas);
 
     private void BrowseTemplates(object sender, RoutedEventArgs e)
     {
@@ -390,7 +440,7 @@ public partial class MainWindow : Window
     {
         var horizontal = IsLandscape;
         var preset = CanvasLayout.FromQuick(horizontal ? 800 : 480, horizontal ? 480 : 800, layout);
-        var design = (horizontal ? settings.LandscapeCanvas : settings.PortraitCanvas) ?? preset;
+        var design = startupTemplate?.Canvas ?? (horizontal ? settings.LandscapeCanvas : settings.PortraitCanvas) ?? preset;
         return (horizontal, design, preset);
     }
 
@@ -411,6 +461,8 @@ public partial class MainWindow : Window
 
     private void ApplyCanvas(CanvasLayout design, bool horizontal)
     {
+        settings = settings with { Orientation = DisplayOrientation };
+        startupTemplate = null;
         if (horizontal)
         {
             settings = settings with { LandscapeCanvas = design, LandscapeQuick = false };
@@ -426,6 +478,7 @@ public partial class MainWindow : Window
                 return;
             }
         }
+        RefreshStartupTemplateControls();
         ScheduleSave();
         DrawAndQueue();
     }
@@ -461,16 +514,20 @@ public partial class MainWindow : Window
         saveTimer.Start();
     }
 
-    private void SavePreferences()
+    private void SavePreferences() => TrySavePreferences();
+
+    private bool TrySavePreferences()
     {
         saveTimer.Stop();
         try
         {
             settings.Save();
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             Debug.WriteLine(error);
+            return false;
         }
     }
 

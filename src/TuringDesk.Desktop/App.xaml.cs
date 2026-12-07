@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -17,17 +18,29 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--refresh-login-task", StringComparer.Ordinal))
+        {
+            try { LoginStartup.RefreshIfEnabled(); Shutdown(); }
+            catch (Exception error) { Debug.WriteLine(error); Shutdown(1); }
+            return;
+        }
+        var startup = e.Args.Contains("--startup", StringComparer.Ordinal);
         resume = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\TuringDesk.ShowConsole");
         instance = new Mutex(initiallyOwned: true, @"Local\TuringDesk.Desktop", out ownsInstance);
         var silent = e.Args.Contains("--silent", StringComparer.Ordinal) ||
-                     (e.Args.Contains("--startup", StringComparer.Ordinal) && Preferences.Load().SilentLogin);
+                     (startup && Preferences.Load().SilentLogin);
         if (!ownsInstance)
         {
+            if (!startup)
+            {
+                try { LoginStartup.RefreshIfEnabled(); }
+                catch (Exception error) { Debug.WriteLine(error); }
+            }
             if (!silent) resume.Set();
             Shutdown();
             return;
         }
-        var console = new MainWindow();
+        var console = new MainWindow(startup);
         MainWindow = console;
         wait = ThreadPool.RegisterWaitForSingleObject(resume,
             (_, _) => Dispatcher.BeginInvoke(console.ShowConsole), null, Timeout.Infinite, executeOnlyOnce: false);

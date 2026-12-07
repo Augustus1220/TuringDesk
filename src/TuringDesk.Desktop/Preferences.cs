@@ -3,14 +3,27 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using TuringDesk.Protocol;
 
 namespace TuringDesk.Desktop;
 
+internal sealed record StartupTemplate(PanelOrientation Orientation, CanvasLayout? Canvas)
+{
+    [JsonIgnore]
+    public bool IsValid => Orientation switch
+    {
+        PanelOrientation.Portrait or PanelOrientation.ReversePortrait => Canvas?.Fits(480, 800) == true,
+        PanelOrientation.Landscape or PanelOrientation.ReverseLandscape => Canvas?.Fits(800, 480) == true,
+        _ => false
+    };
+}
+
 internal sealed record Preferences(PanelOrientation Orientation = PanelOrientation.Portrait,
     int Brightness = 20, bool AutoWake = false, AppearanceMode Appearance = AppearanceMode.System,
     DashboardLayout? Layout = null, CanvasLayout? PortraitCanvas = null, CanvasLayout? LandscapeCanvas = null,
-    bool SilentLogin = false, bool PortraitQuick = false, bool LandscapeQuick = false)
+    bool SilentLogin = false, bool PortraitQuick = false, bool LandscapeQuick = false,
+    StartupTemplate? PinnedTemplate = null)
 {
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -25,7 +38,8 @@ internal sealed record Preferences(PanelOrientation Orientation = PanelOrientati
                 return value with
                 {
                     Brightness = Math.Clamp(value.Brightness, 0, 100),
-                    Appearance = Enum.IsDefined(value.Appearance) ? value.Appearance : AppearanceMode.System
+                    Appearance = Enum.IsDefined(value.Appearance) ? value.Appearance : AppearanceMode.System,
+                    PinnedTemplate = value.PinnedTemplate is { IsValid: true } ? value.PinnedTemplate : null
                 };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)

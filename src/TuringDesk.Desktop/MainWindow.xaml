@@ -115,7 +115,13 @@
                             <CheckBox x:Name="SilentLogin" Style="{StaticResource Switch}" Content="登录启动时静默进托盘"
                                       Checked="SilentLoginChanged" Unchecked="SilentLoginChanged"/>
                             <TextBlock x:Name="StartupNote" Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                       Text="启用自启时将保存一份启动副本到 Program Files。"/>
+                                       Text="登录自启使用受保护的启动副本。"/>
+                            <TextBlock x:Name="StartupTemplateNote" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                       Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="PinStartup" Content="固定当前为开机模板" Click="PinStartupClick"/>
+                                <Button x:Name="ClearStartup" Content="取消固定" Click="ClearStartupClick" Margin="6,0,0,0"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
