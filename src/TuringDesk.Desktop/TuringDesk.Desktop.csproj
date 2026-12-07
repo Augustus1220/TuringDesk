@@ -7,9 +7,11 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <AssemblyName>TuringDesk</AssemblyName>
+    <ApplicationIcon>Assets/TuringDesk.ico</ApplicationIcon>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../TuringDesk.Protocol/TuringDesk.Protocol.csproj" />
+    <Resource Include="Assets/TuringDesk.png;Assets/TuringDesk.ico" />
   </ItemGroup>
 </Project>

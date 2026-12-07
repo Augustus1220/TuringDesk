@@ -5,12 +5,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -43,12 +43,18 @@ public partial class MainWindow : Window
     private bool online;
     private bool shuttingDown;
     private bool canClose;
+    private bool? lightMode;
 
     public MainWindow()
     {
         settings = Preferences.Load();
+        ApplyTheme();
         InitializeComponent();
-        icon = CreateTrayIcon();
+        using (var iconStream = Application.GetResourceStream(new Uri("Assets/TuringDesk.ico", UriKind.Relative)).Stream)
+        {
+            using var trayIcon = new Drawing.Icon(iconStream, 32, 32);
+            icon = (Drawing.Icon)trayIcon.Clone();
+        }
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("打开控制台", null, (_, _) => Dispatcher.BeginInvoke(ShowConsole));
         menu.Items.Add("退出 TuringDesk", null, (_, _) => Dispatcher.BeginInvoke(Close));
@@ -66,6 +72,13 @@ public partial class MainWindow : Window
         Brightness.Value = settings.Brightness;
         BrightnessValue.Text = $"{settings.Brightness}%";
         AutoWake.IsChecked = settings.AutoWake;
+        var appearance = settings.Appearance switch
+        {
+            AppearanceMode.Light => LightTheme,
+            AppearanceMode.Dark => DarkTheme,
+            _ => SystemTheme,
+        };
+        appearance.IsChecked = true;
         ready = true;
 
         timer.Tick += (_, _) => StartSample();
@@ -83,6 +96,7 @@ public partial class MainWindow : Window
             if (WindowState == WindowState.Minimized)
                 HideToTray();
         };
+        SourceInitialized += (_, _) => (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(SystemSettingsChanged);
         Closing += CloseWindow;
     }
 
@@ -90,6 +104,8 @@ public partial class MainWindow : Window
     {
         if (shuttingDown || (!IsVisible && !wantedOn) || sampling is { IsCompleted: false })
             return;
+        if (settings.Appearance == AppearanceMode.System)
+            ApplyTheme();
         sampling = SampleAsync();
     }
 
@@ -124,7 +140,8 @@ public partial class MainWindow : Window
         var send = wantedOn && transfer is not { IsCompleted: false } && Stopwatch.GetTimestamp() >= retryAt;
         if (!IsVisible && !send)
             return;
-        var frame = PanelArtwork.Render(settings.Orientation, latest, history);
+        var frame = (lightMode == true ? PanelArtwork.Light : PanelArtwork.Dark)
+            .Render(settings.Orientation, latest, history);
         if (IsVisible)
         {
             PanelPreview.Width = frame.PixelWidth;
@@ -154,7 +171,7 @@ public partial class MainWindow : Window
             {
                 online = true;
                 failures = 0;
-                SetStatus("副屏已开启", $"{port} · 正在刷新监控画面", "#9BE6C6");
+                SetStatus("副屏已开启", $"{port} · 正在刷新监控画面");
             }
         }
         catch (OperationCanceledException)
@@ -171,7 +188,7 @@ public partial class MainWindow : Window
                 var detail = error is UnauthorizedAccessException || error.InnerException is UnauthorizedAccessException
                     ? "串口被占用。退出其他副屏程序后会自动重试。"
                     : "检查 USB 连接，副屏恢复后会自动重试。";
-                SetStatus("等待副屏重新连接", detail, "#F2CC9D");
+                SetStatus("等待副屏重新连接", detail);
                 Debug.WriteLine(error);
             }
         }
@@ -187,7 +204,7 @@ public partial class MainWindow : Window
             return;
         wantedOn = true;
         retryAt = failures = 0;
-        SetStatus("正在唤醒副屏", "设备休眠时，自动识别可能需要十几秒。", "#F2CC9D");
+        SetStatus("正在唤醒副屏", "设备休眠时，自动识别可能需要十几秒。");
         DrawAndQueue();
     }
 
@@ -203,7 +220,7 @@ public partial class MainWindow : Window
     {
         var wasOnline = online;
         wantedOn = online = false;
-        SetStatus(wasOnline ? "正在关闭副屏" : "正在停止连接", "正在释放串口。", "#A9B9BF");
+        SetStatus(wasOnline ? "正在关闭副屏" : "正在停止连接", "正在释放串口。");
         WakeButton.IsEnabled = OffButton.IsEnabled = false;
         transferCancellation?.Cancel();
         try
@@ -219,20 +236,20 @@ public partial class MainWindow : Window
                 return true;
             });
             SetStatus(closed ? "副屏已关闭" : "副屏未连接",
-                closed ? "需要时可以再次开启。" : "已停止自动连接。", "#A9B9BF");
+                closed ? "需要时可以再次开启。" : "已停止自动连接。");
         }
         catch (Exception error) when (error is IOException or TimeoutException or UnauthorizedAccessException)
         {
-            SetStatus("副屏已断开", "无法确认副屏是否关屏。", "#F2CC9D");
+            SetStatus("副屏已断开", "无法确认副屏是否关屏。");
             Debug.WriteLine(error);
         }
     }
 
-    private void SetStatus(string status, string detail, string color)
+    private void SetStatus(string status, string detail)
     {
         PanelStatus.Text = status;
         PanelDetail.Text = detail;
-        StatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, online ? "Accent" : "Muted");
         WakeButton.IsEnabled = !wantedOn && !shuttingDown;
         OffButton.IsEnabled = wantedOn && !shuttingDown;
         OffButton.Content = wantedOn && !online ? "停止连接" : "关闭副屏";
@@ -264,6 +281,35 @@ public partial class MainWindow : Window
             return;
         settings = settings with { AutoWake = AutoWake.IsChecked == true };
         ScheduleSave();
+    }
+
+    private void ThemeChanged(object sender, RoutedEventArgs e)
+    {
+        if (!ready || sender is not RadioButton { Tag: string tag } ||
+            !Enum.TryParse<AppearanceMode>(tag, out var mode))
+            return;
+        settings = settings with { Appearance = mode };
+        ScheduleSave();
+        if (ApplyTheme())
+            DrawAndQueue();
+    }
+
+    private bool ApplyTheme()
+    {
+        var light = MonochromeTheme.IsLight(settings.Appearance);
+        if (lightMode == light)
+            return false;
+        lightMode = light;
+        foreach (var (role, brush) in light ? MonochromeTheme.Light : MonochromeTheme.Dark)
+            Application.Current.Resources[role] = brush;
+        return true;
+    }
+
+    private nint SystemSettingsChanged(nint window, int message, nint parameter, nint data, ref bool handled)
+    {
+        if (message == 0x001A && settings.Appearance == AppearanceMode.System && ApplyTheme())
+            DrawAndQueue();
+        return 0;
     }
 
     private void ScheduleSave()
@@ -301,6 +347,7 @@ public partial class MainWindow : Window
         Show();
         WindowState = WindowState.Normal;
         Activate();
+        ApplyTheme();
         DrawAndQueue();
         StartSample();
     }
@@ -349,30 +396,4 @@ public partial class MainWindow : Window
         _ = Dispatcher.BeginInvoke(Close);
     }
 
-    private static Drawing.Icon CreateTrayIcon()
-    {
-        using var bitmap = new Drawing.Bitmap(32, 32);
-        using var graphics = Drawing.Graphics.FromImage(bitmap);
-        graphics.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var fill = new Drawing.SolidBrush(Drawing.Color.FromArgb(155, 230, 198));
-        using var stroke = new Drawing.Pen(Drawing.Color.FromArgb(24, 49, 41), 2);
-        graphics.FillEllipse(fill, 1, 1, 30, 30);
-        graphics.DrawRectangle(stroke, 7, 8, 18, 13);
-        graphics.DrawLine(stroke, 16, 21, 16, 25);
-        graphics.DrawLine(stroke, 11, 25, 21, 25);
-        var handle = bitmap.GetHicon();
-        try
-        {
-            using var source = Drawing.Icon.FromHandle(handle);
-            return (Drawing.Icon)source.Clone();
-        }
-        finally
-        {
-            _ = DestroyIcon(handle);
-        }
-    }
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DestroyIcon(nint icon);
 }

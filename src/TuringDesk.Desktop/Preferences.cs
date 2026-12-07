@@ -8,7 +8,7 @@ using TuringDesk.Protocol;
 namespace TuringDesk.Desktop;
 
 internal sealed record Preferences(PanelOrientation Orientation = PanelOrientation.Portrait,
-    int Brightness = 20, bool AutoWake = false)
+    int Brightness = 20, bool AutoWake = false, AppearanceMode Appearance = AppearanceMode.System)
 {
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -20,7 +20,11 @@ internal sealed record Preferences(PanelOrientation Orientation = PanelOrientati
         {
             var value = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(SettingsPath));
             if (value is not null && Enum.IsDefined(value.Orientation))
-                return value with { Brightness = Math.Clamp(value.Brightness, 0, 100) };
+                return value with
+                {
+                    Brightness = Math.Clamp(value.Brightness, 0, 100),
+                    Appearance = Enum.IsDefined(value.Appearance) ? value.Appearance : AppearanceMode.System
+                };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {

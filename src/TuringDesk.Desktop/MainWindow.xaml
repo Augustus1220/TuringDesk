@@ -3,8 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="TuringDesk · 副屏控制台" Width="1080" Height="750" MinWidth="830" MinHeight="660"
+        Icon="Assets/TuringDesk.png"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
-        Background="{StaticResource Background}" Foreground="{StaticResource Text}" FontFamily="Segoe UI, Microsoft YaHei UI"
+        Background="{DynamicResource Background}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI, Microsoft YaHei UI"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="7" GlassFrameThickness="0" CornerRadius="14"/>
@@ -19,23 +20,28 @@
         <Grid Background="Transparent" MouseLeftButtonDown="TitleDrag">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Width="42" Height="42" CornerRadius="13" Background="#263D34">
-                    <Path Width="23" Height="22" Stretch="Uniform" Margin="8" Stroke="{StaticResource Accent}"
-                          StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          StrokeLineJoin="Round"
-                          Data="M 3,4 L 21,4 21,17 3,17 Z M 8,21 L 16,21 M 12,17 L 12,21 M 6,11 L 9,11 11,7 14,14 16,11 18,11"/>
-                </Border>
+                <Image Width="42" Height="42" Source="Assets/TuringDesk.png"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
                 <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
                     <TextBlock Text="TuringDesk" FontSize="23" FontWeight="SemiBold"/>
                     <TextBlock Text="副屏控制台" Style="{StaticResource Caption}" Margin="1,0,0,0"/>
                 </StackPanel>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <UniformGrid Columns="3" Width="218" Margin="0,0,14,0" VerticalAlignment="Center"
+                             AutomationProperties.Name="外观模式">
+                    <RadioButton x:Name="SystemTheme" GroupName="Appearance" Style="{StaticResource ThemeSegment}"
+                                 Content="跟随系统" Tag="System" Checked="ThemeChanged" Margin="0,0,4,0"/>
+                    <RadioButton x:Name="LightTheme" GroupName="Appearance" Style="{StaticResource ThemeSegment}"
+                                 Content="浅色" Tag="Light" Checked="ThemeChanged" Margin="2,0"/>
+                    <RadioButton x:Name="DarkTheme" GroupName="Appearance" Style="{StaticResource ThemeSegment}"
+                                 Content="深色" Tag="Dark" Checked="ThemeChanged" Margin="4,0,0,0"/>
+                </UniformGrid>
                 <Button Click="SendToTray" Content="缩到托盘" MinWidth="105" Margin="0,0,8,0"
                         AutomationProperties.Name="缩到系统托盘"/>
                 <Button Click="ExitApplication" Width="44" Padding="0"
                         ToolTip="退出 TuringDesk" AutomationProperties.Name="退出 TuringDesk">
-                    <Path Data="M 1,1 L 12,12 M 12,1 L 1,12" Stroke="{StaticResource Muted}"
+                    <Path Data="M 1,1 L 12,12 M 12,1 L 1,12" Stroke="{DynamicResource Muted}"
                           StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                 </Button>
             </StackPanel>
@@ -53,15 +59,15 @@
                     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel LastChildFill="True">
-                                <Border DockPanel.Dock="Right" Background="#263D34" CornerRadius="9"
+                                <Border DockPanel.Dock="Right" Background="{DynamicResource Raised}" CornerRadius="9"
                                         Padding="9,5" Margin="8,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="TURZX 5″" Foreground="{StaticResource Accent}" FontSize="12"
+                                    <TextBlock Text="TURZX 5″" Foreground="{DynamicResource Accent}" FontSize="12"
                                                FontWeight="SemiBold"/>
                                 </Border>
                                 <TextBlock Text="副屏控制" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </DockPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,19,0,3">
-                                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Muted}"
+                                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource Muted}"
                                          VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <TextBlock x:Name="PanelStatus" Text="副屏未连接" FontSize="15" FontWeight="SemiBold"/>
                             </StackPanel>
@@ -93,14 +99,14 @@
 
                             <DockPanel Margin="0,17,0,0">
                                 <TextBlock x:Name="BrightnessValue" Text="20%" DockPanel.Dock="Right"
-                                           Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
+                                           Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
                                 <TextBlock Text="屏幕亮度" Style="{StaticResource Caption}"/>
                             </DockPanel>
                             <Slider x:Name="Brightness" Style="{StaticResource BrightnessBar}"
                                     Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
                                     IsMoveToPointEnabled="True" ValueChanged="BrightnessChanged"
                                     AutomationProperties.Name="屏幕亮度"/>
-                            <Border Height="1" Background="{StaticResource Line}" Margin="0,4,0,4"/>
+                            <Border Height="1" Background="{DynamicResource Line}" Margin="0,4,0,4"/>
                             <CheckBox x:Name="AutoWake" Style="{StaticResource Switch}" Content="启动时自动唤醒副屏"
                                       Checked="AutoWakeChanged" Unchecked="AutoWakeChanged"/>
                         </StackPanel>
@@ -115,22 +121,16 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <DockPanel>
-                        <Border DockPanel.Dock="Right" Padding="9,5" CornerRadius="9" Background="{StaticResource Raised}"
+                        <Border DockPanel.Dock="Right" Padding="9,5" CornerRadius="9" Background="{DynamicResource Raised}"
                                 VerticalAlignment="Center">
                             <TextBlock x:Name="Resolution" Text="480 × 800" Style="{StaticResource Caption}"/>
                         </Border>
                         <TextBlock Text="实时预览" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Border Grid.Row="1" CornerRadius="17" Margin="0,16,0,0" Padding="13"
-                            BorderBrush="{StaticResource Line}" BorderThickness="1">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#203029" Offset="0"/>
-                                <GradientStop Color="#121A1E" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
+                            Background="{DynamicResource PreviewMat}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
                         <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
-                            <Border Background="#0C1216" BorderBrush="#4B615C" BorderThickness="2" CornerRadius="22"
+                            <Border Background="{DynamicResource Bezel}" BorderBrush="{DynamicResource BezelLine}" BorderThickness="2" CornerRadius="22"
                                     Padding="10">
                                 <Image x:Name="PanelPreview" Width="480" Height="800" Stretch="Uniform"
                                        AutomationProperties.Name="副屏实时画面"/>

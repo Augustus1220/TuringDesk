@@ -10,22 +10,29 @@ using TuringDesk.Protocol;
 
 namespace TuringDesk.Desktop;
 
-internal static class PanelArtwork
+internal sealed class PanelArtwork
 {
-    private static readonly Brush Background = Brush("#10181C");
-    private static readonly Brush Surface = Brush("#1B282C");
-    private static readonly Brush Accent = Brush("#9BE6C6");
-    private static readonly Brush Secondary = Brush("#ABCAF8");
-    private static readonly Brush Text = Brush("#F0F6F3");
-    private static readonly Brush Muted = Brush("#A9BABB");
-    private static readonly Pen Line = Stroke(Brush("#384D51"), 1);
-    private static readonly Pen CpuLine = Stroke(Accent, 2.5);
-    private static readonly Pen GpuLine = Stroke(Secondary, 2.5);
+    public static readonly PanelArtwork Light = new(MonochromeTheme.Light);
+    public static readonly PanelArtwork Dark = new(MonochromeTheme.Dark);
+    private readonly Brush Background, Surface, Accent, Secondary, Text, Muted;
+    private readonly Pen Line, CpuLine, GpuLine;
     private static readonly Typeface Regular = new("Segoe UI");
     private static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal,
         FontWeights.SemiBold, FontStretches.Normal);
 
-    public static RenderTargetBitmap Render(PanelOrientation orientation, Sample data, IReadOnlyList<Sample> history)
+    private PanelArtwork(IReadOnlyDictionary<string, SolidColorBrush> palette)
+    {
+        Background = palette["Background"];
+        Surface = palette["Surface"];
+        Accent = palette["Accent"];
+        Secondary = Muted = palette["Muted"];
+        Text = palette["Text"];
+        Line = Stroke(palette["Line"], 1);
+        CpuLine = Stroke(Accent, 2.5);
+        GpuLine = Stroke(Secondary, 2.5);
+    }
+
+    public RenderTargetBitmap Render(PanelOrientation orientation, Sample data, IReadOnlyList<Sample> history)
     {
         var landscape = orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
         var (width, height) = landscape ? (800, 480) : (480, 800);
@@ -61,7 +68,7 @@ internal static class PanelArtwork
         return frame;
     }
 
-    private static void Chart(DrawingContext dc, Rect rect, string title, double? value, double? temperature,
+    private void Chart(DrawingContext dc, Rect rect, string title, double? value, double? temperature,
         Brush color, Pen pen, IReadOnlyList<Sample> history, bool gpu)
     {
         dc.DrawRoundedRectangle(Surface, Line, rect, 18, 18);
@@ -105,7 +112,7 @@ internal static class PanelArtwork
         Label(dc, "0–100%", graph.Right, rect.Bottom - 26, 12, Muted, alignRight: true);
     }
 
-    private static void Metric(DrawingContext dc, Rect rect, string title, string value, Brush accent)
+    private void Metric(DrawingContext dc, Rect rect, string title, string value, Brush accent)
     {
         dc.DrawRoundedRectangle(Surface, Line, rect, 14, 14);
         Label(dc, title, rect.Left + 16, rect.Top + 13, 15, accent, true);
@@ -129,13 +136,6 @@ internal static class PanelArtwork
         var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             bold ? Bold : Regular, size, brush, 1);
         dc.DrawText(label, new(x - (alignRight ? label.Width : 0), y));
-    }
-
-    private static Brush Brush(string value)
-    {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
-        brush.Freeze();
-        return brush;
     }
 
     private static Pen Stroke(Brush brush, double thickness)
