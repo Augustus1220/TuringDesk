@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "width": 480,
+  "height": 800,
+  "background": "",
+  "picture": null,
+  "widgets": [
+    { "kind": "text", "x": 24, "y": 24, "width": 432, "height": 60, "text": "TURINGDESK", "font": 32 },
+    { "kind": "line", "x": 24, "y": 100, "width": 432, "height": 230, "metric": "cpu-load", "maximum": 100 },
+    { "kind": "gauge", "x": 24, "y": 350, "width": 208, "height": 214, "metric": "gpu-load", "maximum": 100 },
+    { "kind": "progress", "x": 248, "y": 350, "width": 208, "height": 100, "metric": "gpu-vram-used", "maximum": 16 },
+    { "kind": "number", "x": 249, "y": 478, "width": 200, "height": 60, "metric": "gpu-power", "maximum": 400 },
+    { "kind": "card", "x": 24, "y": 579, "width": 432, "height": 110, "metric": "memory-usage" }
+  ]
+}

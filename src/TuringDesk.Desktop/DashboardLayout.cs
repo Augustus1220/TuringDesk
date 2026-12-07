@@ -32,6 +32,25 @@ internal static class Metrics
     public static Metric Get(string id) => ById[id];
     public static bool IsKnown(string? id) => id is not null && ById.ContainsKey(id);
 
+    public static double? Number(string id, Sample sample) => id switch
+    {
+        "cpu-load" => sample.Cpu, "gpu-load" => sample.Gpu, "gpu-temperature" => sample.GpuTemperature,
+        "memory-usage" => sample.Memory, "memory-used" => sample.RamUsed / 1073741824.0,
+        "memory-total" => sample.RamTotal / 1073741824.0,
+        "download" => sample.Download / 1048576.0, "upload" => sample.Upload / 1048576.0,
+        "gpu-clock" => sample.GpuClock, "gpu-memory-clock" => sample.GpuMemoryClock,
+        "gpu-vram-used" => sample.GpuVramUsed / 1073741824.0, "gpu-vram-total" => sample.GpuVramTotal / 1073741824.0,
+        "gpu-power" => sample.GpuPower, _ => null
+    };
+
+    public static double Scale(string id) => id switch
+    {
+        "gpu-clock" => 3500, "gpu-memory-clock" => 15000, "gpu-power" => 400,
+        "gpu-vram-used" or "gpu-vram-total" => 16,
+        "memory-used" or "memory-total" => 32,
+        _ => 100
+    };
+
     private static string Unit(double? value, string suffix, string format = "0") =>
         value is double number ? number.ToString(format) + suffix : "—";
 

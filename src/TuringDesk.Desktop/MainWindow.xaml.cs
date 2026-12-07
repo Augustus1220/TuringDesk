@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private readonly Drawing.Icon icon;
     private Preferences settings;
     private DashboardLayout layout;
+    private BitmapSource? portraitPicture, landscapePicture;
     private Sample latest;
     private CancellationTokenSource? transferCancellation;
     private Task? transfer;
@@ -44,12 +45,20 @@ public partial class MainWindow : Window
     private bool online;
     private bool shuttingDown;
     private bool canClose;
+    private bool monitoringStarted, startupUpdating;
     private bool? lightMode;
 
     public MainWindow()
     {
         settings = Preferences.Load();
         layout = settings.Layout is { IsValid: true } configured ? configured : DashboardLayout.Default;
+        settings = settings with
+        {
+            PortraitCanvas = settings.PortraitCanvas?.Fits(480, 800) == true ? settings.PortraitCanvas : null,
+            LandscapeCanvas = settings.LandscapeCanvas?.Fits(800, 480) == true ? settings.LandscapeCanvas : null
+        };
+        portraitPicture = ReadPicture(settings.PortraitCanvas);
+        landscapePicture = ReadPicture(settings.LandscapeCanvas);
         ApplyTheme();
         InitializeComponent();
         using (var iconStream = Application.GetResourceStream(new Uri("Assets/TuringDesk.ico", UriKind.Relative)).Stream)
@@ -74,6 +83,7 @@ public partial class MainWindow : Window
         Brightness.Value = settings.Brightness;
         BrightnessValue.Text = $"{settings.Brightness}%";
         AutoWake.IsChecked = settings.AutoWake;
+        SilentLogin.IsChecked = settings.SilentLogin;
         var appearance = settings.Appearance switch
         {
             AppearanceMode.Light => LightTheme,
@@ -85,14 +95,7 @@ public partial class MainWindow : Window
 
         timer.Tick += (_, _) => StartSample();
         saveTimer.Tick += (_, _) => SavePreferences();
-        Loaded += (_, _) =>
-        {
-            DrawAndQueue();
-            timer.Start();
-            StartSample();
-            if (settings.AutoWake)
-                StartDisplay();
-        };
+        Loaded += (_, _) => StartMonitoring();
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Minimized)
@@ -100,6 +103,17 @@ public partial class MainWindow : Window
         };
         SourceInitialized += (_, _) => (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(SystemSettingsChanged);
         Closing += CloseWindow;
+    }
+
+    internal void StartMonitoring()
+    {
+        if (monitoringStarted) return;
+        monitoringStarted = true;
+        DrawAndQueue();
+        timer.Start();
+        StartSample();
+        if (settings.AutoWake) StartDisplay();
+        _ = CheckStartupAsync();
     }
 
     private void StartSample()
@@ -142,8 +156,13 @@ public partial class MainWindow : Window
         var send = wantedOn && transfer is not { IsCompleted: false } && Stopwatch.GetTimestamp() >= retryAt;
         if (!IsVisible && !send)
             return;
-        var frame = (lightMode == true ? PanelArtwork.Light : PanelArtwork.Dark)
-            .Render(settings.Orientation, latest, history, layout);
+        var horizontal = settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
+        var custom = horizontal
+            ? settings.LandscapeQuick ? null : settings.LandscapeCanvas
+            : settings.PortraitQuick ? null : settings.PortraitCanvas;
+        var frame = custom is null
+            ? (lightMode == true ? PanelArtwork.Light : PanelArtwork.Dark).Render(settings.Orientation, latest, history, layout)
+            : CanvasArtwork.Render(custom, latest, history, lightMode == true, horizontal ? landscapePicture : portraitPicture);
         if (IsVisible)
         {
             PanelPreview.Width = frame.PixelWidth;
@@ -285,6 +304,42 @@ public partial class MainWindow : Window
         ScheduleSave();
     }
 
+    private async Task CheckStartupAsync()
+    {
+        startupUpdating = true;
+        LoginLaunch.IsEnabled = false;
+        try { LoginLaunch.IsChecked = await Task.Run(LoginStartup.IsEnabled); }
+        catch (Exception error) { StartupNote.Text = "暂时无法读取 Windows 自启状态。"; Debug.WriteLine(error); }
+        finally { startupUpdating = false; LoginLaunch.IsEnabled = true; }
+    }
+
+    private async void LoginLaunchChanged(object sender, RoutedEventArgs e)
+    {
+        if (!ready || startupUpdating) return;
+        var enabled = LoginLaunch.IsChecked == true;
+        startupUpdating = true;
+        LoginLaunch.IsEnabled = false;
+        try
+        {
+            await Task.Run(() => LoginStartup.SetEnabled(enabled));
+            StartupNote.Text = enabled ? "当前用户下次登录 Windows 时启动。" : "登录自启已关闭。";
+        }
+        catch (Exception error)
+        {
+            LoginLaunch.IsChecked = !enabled;
+            StartupNote.Text = "无法更改 Windows 自启，请确认管理员权限并重试。";
+            Debug.WriteLine(error);
+        }
+        finally { LoginLaunch.IsEnabled = true; startupUpdating = false; }
+    }
+
+    private void SilentLoginChanged(object sender, RoutedEventArgs e)
+    {
+        if (!ready) return;
+        settings = settings with { SilentLogin = SilentLogin.IsChecked == true };
+        ScheduleSave();
+    }
+
     private void ThemeChanged(object sender, RoutedEventArgs e)
     {
         if (!ready || sender is not RadioButton { Tag: string tag } ||
@@ -302,9 +357,40 @@ public partial class MainWindow : Window
         if (editor.ShowDialog() != true)
             return;
         layout = editor.Result;
-        settings = settings with { Layout = layout };
+        // The quick editor selects the classic layout for the active screen direction.
+        var horizontal = settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
+        settings = horizontal ? settings with { Layout = layout, LandscapeQuick = true }
+                              : settings with { Layout = layout, PortraitQuick = true };
         ScheduleSave();
         DrawAndQueue();
+    }
+
+    private void EditCanvas(object sender, RoutedEventArgs e)
+    {
+        var horizontal = settings.Orientation is PanelOrientation.Landscape or PanelOrientation.ReverseLandscape;
+        var preset = CanvasLayout.FromQuick(horizontal ? 800 : 480, horizontal ? 480 : 800, layout);
+        var editor = new CanvasEditor((horizontal ? settings.LandscapeCanvas : settings.PortraitCanvas) ?? preset,
+            preset, lightMode == true, () => (latest, history)) { Owner = this };
+        if (editor.ShowDialog() != true) return;
+        if (horizontal)
+        {
+            settings = settings with { LandscapeCanvas = editor.Result, LandscapeQuick = false };
+            landscapePicture = ReadPicture(editor.Result);
+        }
+        else
+        {
+            settings = settings with { PortraitCanvas = editor.Result, PortraitQuick = false };
+            portraitPicture = ReadPicture(editor.Result);
+        }
+        ScheduleSave();
+        DrawAndQueue();
+    }
+
+    private static BitmapSource? ReadPicture(CanvasLayout? design)
+    {
+        try { return CanvasArtwork.DecodePicture(design?.Picture); }
+        catch (Exception error) when (error is FormatException or NotSupportedException or IOException or ArgumentException)
+        { Debug.WriteLine(error); return null; }
     }
 
     private bool ApplyTheme()

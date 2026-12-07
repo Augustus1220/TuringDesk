@@ -109,6 +109,13 @@
                             <Border Height="1" Background="{DynamicResource Line}" Margin="0,4,0,4"/>
                             <CheckBox x:Name="AutoWake" Style="{StaticResource Switch}" Content="启动时自动唤醒副屏"
                                       Checked="AutoWakeChanged" Unchecked="AutoWakeChanged"/>
+                            <Border Height="1" Background="{DynamicResource Line}" Margin="0,4,0,4"/>
+                            <CheckBox x:Name="LoginLaunch" Style="{StaticResource Switch}" Content="登录 Windows 时启动"
+                                      Checked="LoginLaunchChanged" Unchecked="LoginLaunchChanged"/>
+                            <CheckBox x:Name="SilentLogin" Style="{StaticResource Switch}" Content="登录启动时静默进托盘"
+                                      Checked="SilentLoginChanged" Unchecked="SilentLoginChanged"/>
+                            <TextBlock x:Name="StartupNote" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                       Text="启用自启时将保存一份启动副本到 Program Files。"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -121,7 +128,9 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="自定义内容" Style="{StaticResource Primary}"
+                        <Button DockPanel.Dock="Right" Content="坐标画布" Style="{StaticResource Primary}"
+                                Click="EditCanvas" Margin="7,0,0,0"/>
+                        <Button DockPanel.Dock="Right" Content="快捷卡片"
                                 Click="EditDashboard" Margin="10,0,0,0"/>
                         <Border DockPanel.Dock="Right" Padding="9,5" CornerRadius="9" Background="{DynamicResource Raised}"
                                 VerticalAlignment="Center">
