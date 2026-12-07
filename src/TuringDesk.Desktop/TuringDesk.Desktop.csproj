@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TuringDeskFramework Condition="'$(TuringDeskFramework)' == ''">net10.0</TuringDeskFramework>
+    <TargetFramework>$(TuringDeskFramework)-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TuringDesk</AssemblyName>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TuringDesk.Protocol/TuringDesk.Protocol.csproj" />
+  </ItemGroup>
+</Project>

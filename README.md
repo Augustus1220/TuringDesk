@@ -1,6 +1,12 @@
 # TuringDesk
 
-TuringDesk 是一个面向 Windows 和图灵 C 型 5 寸副屏的独立项目。当前里程碑是 **设备通信库**，后续将在这个接口之上开发桌面窗口、传感器和仪表盘。目标设备的 USB 工作接口是 `1D6B:0106`，面板尺寸为 480×800。
+TuringDesk 是一个面向 Windows 和图灵 C 型 5 寸副屏的独立项目。WPF 控制台提供开关屏、实时预览、方向、亮度和系统托盘。目标设备的 USB 工作接口是 `1D6B:0106`，面板尺寸为 480×800。
+
+## 使用控制台
+
+双击构建目录里的 `TuringDesk.exe`，选择「开启副屏」。方向、亮度及启动时自动唤醒会保存在本机。点击「缩到托盘」后，停止刷新桌面预览，副屏保持更新。双击托盘图标可重新打开窗口。关闭副屏后停止串口刷新，桌面仍可预览实时数据。
+
+CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑Fi。NVIDIA 显卡通过驱动的 NVML 接口读取负载和温度，不支持的指标显示为横线。
 
 | 接口 | 用途 |
 | --- | --- |
@@ -21,6 +27,7 @@ TuringDesk 是一个面向 Windows 和图灵 C 型 5 寸副屏的独立项目。
 ```powershell
 dotnet build src/TuringDesk.Protocol -c Release
 dotnet run --project tests/TuringDesk.Protocol.Checks -c Release
+dotnet publish src/TuringDesk.Desktop -c Release -o dist/windows
 ```
 
 `-- --hardware` 会额外用真实副屏验证握手、整帧与局部刷新、关屏和唤醒。该检查会暂时替换屏幕画面。

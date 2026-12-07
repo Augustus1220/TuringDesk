@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+
+namespace TuringDesk.Desktop;
+
+internal readonly record struct Sample(DateTime Time, double? Cpu, double? Gpu,
+    double? GpuTemperature, double? Memory, double? Download, double? Upload);
+
+internal sealed class Telemetry : IDisposable
+{
+    private (long Idle, long Total)? previousCpu;
+    private readonly Dictionary<string, (long Down, long Up)> previousNetwork = [];
+    private long previousSample;
+    private bool gpuChecked;
+    private bool nvmlOpen;
+    private nint gpu;
+
+    public Sample Read()
+    {
+        double? cpu = null;
+        if (GetSystemTimes(out var idle, out var kernel, out var user))
+        {
+            var total = kernel + user;
+            if (previousCpu is { } old && total > old.Total)
+                cpu = Math.Clamp(100.0 * (1 - (double)(idle - old.Idle) / (total - old.Total)), 0, 100);
+            previousCpu = (idle, total);
+        }
+        var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        double? ram = GlobalMemoryStatusEx(ref memory) ? memory.Load : null;
+
+        if (!gpuChecked)
+        {
+            gpuChecked = true;
+            try
+            {
+                nvmlOpen = nvmlInit_v2() == 0;
+                if (nvmlOpen && nvmlDeviceGetHandleByIndex_v2(0, out gpu) != 0)
+                    gpu = 0;
+            }
+            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+            {
+                gpu = 0;
+            }
+        }
+        double? load = null;
+        double? temperature = null;
+        if (gpu != 0)
+        {
+            try
+            {
+                if (nvmlDeviceGetUtilizationRates(gpu, out var rates) == 0)
+                    load = rates.Gpu;
+                if (nvmlDeviceGetTemperature(gpu, 0, out var degrees) == 0)
+                    temperature = degrees;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                gpu = 0;
+            }
+        }
+        var (download, upload) = NetworkRates();
+        return new(DateTime.Now, cpu, load, temperature, ram, download, upload);
+    }
+
+    public void Dispose()
+    {
+        if (nvmlOpen)
+        {
+            _ = nvmlShutdown();
+            nvmlOpen = false;
+        }
+    }
+
+    private (double? Down, double? Up) NetworkRates()
+    {
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = previousSample == 0 ? 0 : Stopwatch.GetElapsedTime(previousSample, now).TotalSeconds;
+        long down = 0, up = 0;
+        var seen = new HashSet<string>();
+        var comparable = false;
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up ||
+                nic.NetworkInterfaceType is not (NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211
+                    or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.FastEthernetT))
+                continue;
+            try
+            {
+                var counters = nic.GetIPStatistics();
+                if (previousNetwork.TryGetValue(nic.Id, out var last))
+                {
+                    down += Math.Max(0, counters.BytesReceived - last.Down);
+                    up += Math.Max(0, counters.BytesSent - last.Up);
+                    comparable = true;
+                }
+                previousNetwork[nic.Id] = (counters.BytesReceived, counters.BytesSent);
+                seen.Add(nic.Id);
+            }
+            catch (NetworkInformationException)
+            {
+                // The adapter may disconnect during enumeration.
+            }
+        }
+        var removed = new List<string>();
+        foreach (var id in previousNetwork.Keys)
+            if (!seen.Contains(id))
+                removed.Add(id);
+        foreach (var id in removed)
+            previousNetwork.Remove(id);
+        previousSample = now;
+        return elapsed > 0 && comparable ? (down / elapsed, up / elapsed) : (null, null);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        public uint Length, Load;
+        public ulong TotalPhysical, AvailablePhysical, TotalPageFile, AvailablePageFile,
+            TotalVirtual, AvailableVirtual, AvailableExtendedVirtual;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GpuRates { public uint Gpu, Memory; }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus memory);
+
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlInit_v2();
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out nint device);
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetUtilizationRates(nint device, out GpuRates rates);
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetTemperature(nint device, uint sensor, out uint value);
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlShutdown();
+}
