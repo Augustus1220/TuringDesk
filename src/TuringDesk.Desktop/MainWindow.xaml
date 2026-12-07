@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="TuringDesk · 副屏控制台" Width="1080" Height="750" MinWidth="830" MinHeight="660"
+        Title="TuringDesk · 副屏控制台" Width="1080" Height="750" MinWidth="830" MinHeight="480"
         Icon="Assets/TuringDesk.png"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Background}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI, Microsoft YaHei UI"
@@ -14,7 +14,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="83"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="35"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <Grid Background="Transparent" MouseLeftButtonDown="TitleDrag">
@@ -54,7 +54,8 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          PanningMode="VerticalOnly" AutomationProperties.Name="副屏与开机设置">
                 <StackPanel>
                     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
@@ -118,10 +119,10 @@
                                        Text="登录自启使用受保护的启动副本。"/>
                             <TextBlock x:Name="StartupTemplateNote" Style="{StaticResource Caption}" TextWrapping="Wrap"
                                        Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite"/>
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel>
                                 <Button x:Name="PinStartup" Content="固定当前为开机模板" Click="PinStartupClick"/>
                                 <Button x:Name="ClearStartup" Content="取消固定" Click="ClearStartupClick" Margin="6,0,0,0"/>
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -160,7 +161,9 @@
             <Button DockPanel.Dock="Right" Content="传感器" Click="BrowseSensors" MinHeight="36" Margin="12,0,0,0"/>
             <Button DockPanel.Dock="Right" Content="快捷卡片" Click="EditDashboard" MinHeight="36" Margin="12,0,0,0"/>
             <TextBlock x:Name="SampleTime" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SensorStatus" Text="正在读取本机数据…" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SensorStatus" Text="正在读取本机数据…" Style="{StaticResource Caption}"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </DockPanel>
     </Grid>
 </Window>

@@ -102,7 +102,11 @@ public partial class MainWindow : Window
 
         timer.Tick += (_, _) => StartSample();
         saveTimer.Tick += (_, _) => SavePreferences();
-        Loaded += (_, _) => StartMonitoring();
+        Loaded += (_, _) =>
+        {
+            FitHeightToWorkArea();
+            StartMonitoring();
+        };
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Minimized)
@@ -546,10 +550,32 @@ public partial class MainWindow : Window
             return;
         Show();
         WindowState = WindowState.Normal;
+        FitHeightToWorkArea();
         Activate();
         ApplyTheme();
         DrawAndQueue();
         StartSample();
+    }
+
+    private void FitHeightToWorkArea()
+    {
+        if (WindowState != WindowState.Normal ||
+            PresentationSource.FromVisual(this) is not HwndSource { CompositionTarget: { } target } source)
+            return;
+
+        var workArea = Forms.Screen.FromHandle(source.Handle).WorkingArea;
+        var fromDevice = target.TransformFromDevice;
+        var top = fromDevice.Transform(new Point(workArea.Left, workArea.Top)).Y;
+        var bottom = fromDevice.Transform(new Point(workArea.Left, workArea.Bottom)).Y;
+        var availableHeight = bottom - top;
+        if (availableHeight <= 0)
+            return;
+
+        MinHeight = Math.Min(480, availableHeight);
+        if (Height > availableHeight)
+            Height = availableHeight;
+        if (double.IsFinite(Top))
+            Top = Math.Clamp(Top, top, Math.Max(top, bottom - Height));
     }
 
     private void TitleDrag(object sender, MouseButtonEventArgs e)
