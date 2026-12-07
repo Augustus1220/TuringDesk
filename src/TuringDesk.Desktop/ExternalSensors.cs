@@ -63,14 +63,26 @@ internal sealed class ExternalSensors
     {
         var hasSensors = false;
         var priorities = new Dictionary<string, int>();
+        var dimms = new SortedDictionary<int, SensorReading?>();
         foreach (var node in LibreNodes(root))
         {
+            var hardwareParts = StringProperty(node, "HardwareId")?.Split('/');
+            if (hardwareParts is ["", "memory", "dimm", var slot] && TryDimmSlot(slot, out var hardwareSlot))
+                dimms.TryAdd(hardwareSlot, null);
+
             var id = StringProperty(node, "SensorId");
             var name = StringProperty(node, "Text");
             if (id is null || name is null)
                 continue;
             hasSensors = true;
             var parts = id.Split('/');
+            if (parts is ["", "memory", "dimm", var dimm, "temperature", "0"] && TryDimmSlot(dimm, out var sensorSlot))
+            {
+                dimms.TryAdd(sensorSlot, null);
+                if (TryLibreValue(node, "°C", out var temperature) && temperature is >= -40 and <= 125)
+                    dimms[sensorSlot] = new(temperature, Libre, name);
+                continue;
+            }
             if (parts is not ["", var hardware, "0", var type, _])
                 continue;
             var metric = (hardware, type, name) switch
@@ -92,8 +104,19 @@ internal sealed class ExternalSensors
             priorities[key] = metric.Item3;
             readings[key] = new(value, Libre, name);
         }
+        var index = 0;
+        foreach (var reading in dimms.Values)
+        {
+            if (++index > 2)
+                break;
+            if (reading is { } value)
+                readings[$"dimm-{index}-temperature"] = value;
+        }
         return hasSensors;
     }
+
+    private static bool TryDimmSlot(string slot, out int number) =>
+        int.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out number);
 
     private static IEnumerable<JsonElement> LibreNodes(JsonElement node)
     {

@@ -14,7 +14,7 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 
 | 可选数据源 | 指标 | 启用方式 |
 | --- | --- | --- |
-| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
+| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压，两根 DIMM 的温度 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
 | [MSI Afterburner（小飞机）](https://www.msi.com/Landing/afterburner/graphics-cards) | CPU 温度、频率、封装功耗和 GPU 核心电压 | 保持 Afterburner 运行，并在「设置 → 监控」启用所需指标。TuringDesk 读取监控共享内存 |
 
 两个来源同时可用时，优先采用 LibreHardwareMonitor。读数取决于硬件、驱动以及数据源导出的指标。没有读数时，布局显示「—」，数据源开启后可自动恢复。
@@ -26,6 +26,12 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 也可以「复制 AI 提示词」，在你使用的 AI 中填写需求，然后复制返回的 JSON。在软件里点「导入剪贴板 JSON」，确认后「应用到副屏」。布局导入和持久化在本机完成。可从 [布局模板](docs/layout-template.json) 手动修改。
 
 「坐标画布」以左上角为原点，按像素编辑当前方向的 480×800 或 800×480 面板。支持卡片、进度条、圆形统计、折线、数字、自定义文字和背景块，并可选本地图片作为底图。拖动选框定位或缩放，也可输入坐标和尺寸。按 Ctrl 多选可对齐或统一宽高。横竖屏独立保存，手动编辑与 AI 使用同一份 [画布模板](docs/canvas-template.json)。
+
+### 5 寸竖屏示例
+
+[Ryzen 7 7800X3D + RTX 4070 Ti SUPER 布局 JSON](docs/themes/7800x3d-4070-ti-super.json) · [示例读数预览](docs/themes/7800x3d-4070-ti-super.png)
+
+将副屏设为竖屏，复制 JSON 文件内容，在「坐标画布 → 导入 JSON」中预览，确认后点「应用到副屏」。型号和内存规格可在画布中编辑。模板内的两根内存条按 LibreHardwareMonitor 报告的序号排列。只有数据源能读取对应 DIMM 的温度时才会显示数值。
 
 ## 管理员与登录启动
 

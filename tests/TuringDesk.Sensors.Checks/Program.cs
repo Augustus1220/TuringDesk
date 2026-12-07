@@ -28,6 +28,34 @@ Expect(readings["cpu-clock"].Value == 4700, "Average clock preferred to an indiv
 Expect(readings["cpu-voltage"].Value == 1.181, "CPU core volts retained");
 Expect(readings["cpu-package-power"].Value == 55.5, "CPU package power distinct from CPU cores");
 
+using var dimmJson = JsonDocument.Parse("""
+    {"Children": [
+      {"HardwareId":"/memory/dimm/83","Children":[
+        {"SensorId":"/memory/dimm/83/temperature/0","Text":"DIMM #83","RawValue":"43.5 °C"},
+        {"SensorId":"/memory/dimm/83/temperature/4","Text":"Thermal Sensor High Limit","RawValue":95}
+      ]},
+      {"HardwareId":"/memory/dimm/81","Children":[
+        {"SensorId":"/memory/dimm/81/temperature/0","Text":"DIMM #81","RawValue":41}
+      ]}
+    ]}
+    """);
+var dimmReadings = new Dictionary<string, SensorReading>();
+Expect(ExternalSensors.ReadLibre(dimmJson.RootElement, dimmReadings) &&
+       dimmReadings["dimm-1-temperature"].Value == 41 && dimmReadings["dimm-2-temperature"].Value == 43.5,
+    "DIMM temperatures follow numeric slot order and exclude SPD thresholds");
+using var partialDimm = JsonDocument.Parse("""
+    {"Children": [
+      {"HardwareId":"/memory/dimm/81"},
+      {"HardwareId":"/memory/dimm/83","Children":[
+        {"SensorId":"/memory/dimm/83/temperature/0","Text":"DIMM #83","RawValue":"43.5 °C"}
+      ]}
+    ]}
+    """);
+dimmReadings.Clear();
+Expect(ExternalSensors.ReadLibre(partialDimm.RootElement, dimmReadings) &&
+       !dimmReadings.ContainsKey("dimm-1-temperature") && dimmReadings["dimm-2-temperature"].Value == 43.5,
+    "A DIMM with no reading keeps its own slot");
+
 const int headerSize = 32;
 const int entrySize = 1324;
 const uint timestamp = 1780000000;

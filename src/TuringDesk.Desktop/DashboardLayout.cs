@@ -17,6 +17,8 @@ internal static class Metrics
         new("memory-usage", "内存使用率", "MEMORY LOAD", s => Unit(s.Memory, "%")),
         new("memory-used", "内存已用", "RAM USED", s => GiB(s.RamUsed)),
         new("memory-total", "内存容量", "RAM TOTAL", s => GiB(s.RamTotal)),
+        External("dimm-1-temperature", "内存条 1 温度", "DIMM 1 TEMP", " °C", "0.0", ExternalSensors.Libre),
+        External("dimm-2-temperature", "内存条 2 温度", "DIMM 2 TEMP", " °C", "0.0", ExternalSensors.Libre),
         new("download", "下载速度", "DOWNLOAD", s => Rate(s.Download)),
         new("upload", "上传速度", "UPLOAD", s => Rate(s.Upload)),
         new("cpu-load", "CPU 负载", "CPU LOAD", s => Unit(s.Cpu, "%")),
