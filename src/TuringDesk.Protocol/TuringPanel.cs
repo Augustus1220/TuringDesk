@@ -13,7 +13,7 @@ namespace TuringDesk.Protocol;
 /// <summary>A single-owner connection to the TURZX revision C, 5-inch panel.</summary>
 /// <remarks>Run calls in order on a dedicated worker. Wake and writes use bounded blocking I/O.</remarks>
 [SupportedOSPlatform("windows")]
-public sealed class TuringPanel : IDisposable
+public sealed class TuringPanel : IDisplayConnection
 {
     private const string ActiveUsbId = "VID_1D6B&PID_0106&MI_00";
     private const string WakeUsbId = "VID_1A86&PID_CA21";
@@ -22,16 +22,21 @@ public sealed class TuringPanel : IDisposable
     private readonly SerialPort serial;
     private readonly byte[] status = new byte[StatusSize];
     private PanelOrientation orientation;
+    private uint regionSequence;
 
     private TuringPanel(SerialPort serial, string deviceId)
     {
         this.serial = serial;
         DeviceId = deviceId;
+        var version = deviceId.AsSpan(deviceId.LastIndexOf('.') + 1);
+        RomVersion = int.TryParse(version, out var rom) && rom is >= 80 and <= 100 ? rom : 87;
     }
 
     public string DeviceId { get; }
     public string PortName => serial.PortName;
     public (int Width, int Height) FrameSize => FrameEncoder.Size(orientation);
+    public int RomVersion { get; }
+    int IDisplayConnection.RegionPixelBytes => RomVersion > 88 ? 4 : 3;
 
     /// <summary>Discover and optionally wake this panel. Connecting does not change brightness or draw a frame.</summary>
     public static TuringPanel Connect(bool wake = true, CancellationToken cancellationToken = default)
@@ -105,6 +110,23 @@ public sealed class TuringPanel : IDisposable
         Write(serial, [0xc8, 0xef, 0x69, 0, 0x17, 0x70, 0x0e, 0x10]);
         serial.Write(wire, 0, wire.Length);
         _ = ReadUpTo(serial, status);
+        CheckStatus();
+    }
+
+    void IDisplayConnection.PresentRegion(ReadOnlySpan<byte> bgra, FrameRegion region)
+    {
+        var pixelBytes = ((IDisplayConnection)this).RegionPixelBytes;
+        var (header, payload) = FrameEncoder.PartialFrame(bgra, region, orientation, pixelBytes, regionSequence);
+        serial.Write(header, 0, header.Length);
+        serial.Write(payload, 0, payload.Length);
+        CheckStatus();
+        regionSequence++;
+    }
+
+    void IDisplayConnection.CheckStatus() => CheckStatus();
+
+    private void CheckStatus()
+    {
         Write(serial, [0xcf, 0xef, 0x69, 0, 0, 0, 0x01]);
         if (ReadUpTo(serial, status) == 0)
             throw new IOException("The panel did not return a frame status.");
