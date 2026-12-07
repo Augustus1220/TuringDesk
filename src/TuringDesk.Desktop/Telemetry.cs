@@ -88,6 +88,7 @@ internal sealed class Telemetry : IDisposable
 
     public void Dispose()
     {
+        external.Dispose();
         if (nvmlOpen)
         {
             _ = nvmlShutdown();

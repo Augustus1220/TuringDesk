@@ -118,7 +118,7 @@ internal partial class SensorBrowser : Window
                 return "已连接的数据源尚未提供这个读数。检查监控工具中的核心电压或对应内存条的 SPD 温度。";
             if (Id == "cpu-voltage" && sample.External?.AfterburnerConnected == true)
                 return "已连接的小飞机未导出 CPU 核心电压。可使用 LibreHardwareMonitor 或 HWiNFO。";
-            return "需要启用 LibreHardwareMonitor 的 Web Server 或 HWiNFO 的传感器小工具导出。";
+            return "内置传感器未提供读数。也可启用 LibreHardwareMonitor Web Server 或 HWiNFO 小工具导出。";
         }
     }
 }

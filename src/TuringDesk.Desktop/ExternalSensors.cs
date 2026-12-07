@@ -21,7 +21,7 @@ internal readonly record struct SensorReading(double Value, string Source, strin
 internal sealed record ExternalSample(IReadOnlyDictionary<string, SensorReading> Readings,
     bool LibreConnected, bool AfterburnerConnected, bool HwInfoConnected = false);
 
-internal sealed class ExternalSensors
+internal sealed class ExternalSensors : IDisposable
 {
     public const string Libre = "LibreHardwareMonitor";
     public const string Afterburner = "MSI Afterburner";
@@ -42,10 +42,12 @@ internal sealed class ExternalSensors
     private DateTimeOffset retryLibre;
     private DateTimeOffset retryAfterburner;
     private DateTimeOffset retryHwInfo;
+    private readonly DirectHardware direct = new();
 
     public ExternalSample Read()
     {
         var readings = new Dictionary<string, SensorReading>();
+        direct.Read(readings);
         var now = DateTimeOffset.UtcNow;
         var libre = now >= retryLibre && TryReadLibre(readings);
         var afterburner = now >= retryAfterburner && TryReadAfterburner(readings, now);
@@ -55,6 +57,8 @@ internal sealed class ExternalSensors
         if (!hwInfo && now >= retryHwInfo) retryHwInfo = now.AddSeconds(10);
         return new(readings, libre, afterburner, hwInfo);
     }
+
+    public void Dispose() => direct.Dispose();
 
     private static bool TryReadLibre(Dictionary<string, SensorReading> readings)
     {
@@ -119,7 +123,7 @@ internal sealed class ExternalSensors
         return hasSensors;
     }
 
-    private static bool IsCpuCoreVoltage(string label) => label.Trim().ToUpperInvariant() is
+    internal static bool IsCpuCoreVoltage(string label) => label.Trim().ToUpperInvariant() is
         "CPU CORE" or "CPU CORE VOLTAGE" or "CPU VOLTAGE" or "CORE (SVI2 TFN)" or "CORE (SVI3 TFN)" or
         "CPU CORE VOLTAGE (SVI2 TFN)" or "CPU CORE VOLTAGE (SVI3 TFN)" or
         "CPU VDDCR_VDD VOLTAGE (SVI3 TFN)" or "VDDCR_VDD VOLTAGE (SVI3 TFN)";

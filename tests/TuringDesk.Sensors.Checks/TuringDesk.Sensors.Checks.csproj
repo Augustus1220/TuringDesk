@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/TuringDesk.Desktop/ExternalSensors.cs" Link="ExternalSensors.cs" />
+    <Compile Include="../../src/TuringDesk.Desktop/DirectHardware.cs" Link="DirectHardware.cs" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <Compile Include="../../src/TuringDesk.Desktop/Telemetry.cs" Link="Telemetry.cs" />
     <Compile Include="../../src/TuringDesk.Desktop/DashboardLayout.cs" Link="DashboardLayout.cs" />
     <Compile Include="../../src/TuringDesk.Desktop/CanvasLayout.cs" Link="CanvasLayout.cs" />

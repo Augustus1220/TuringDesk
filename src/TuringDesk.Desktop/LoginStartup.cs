@@ -126,6 +126,8 @@ internal static class LoginStartup
         foreach (var file in new[] { "TuringDesk.exe", "TuringDesk.dll", "TuringDesk.deps.json",
             "TuringDesk.runtimeconfig.json", "TuringDesk.Protocol.dll", "System.IO.Ports.dll" })
             CopyFile(source, target, file);
+        foreach (var library in Directory.EnumerateFiles(source, "*.dll"))
+            CopyFile(source, target, Path.GetFileName(library));
         var runtime = Path.Combine(source, "runtimes");
         if (Directory.Exists(runtime))
         {
