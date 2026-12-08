@@ -5,7 +5,8 @@ using TuringDesk.Protocol;
 
 CheckRegionPackets();
 CheckSessionRecovery();
-Console.WriteLine("PASS: upstream packet fixtures, changed pixels, settings replay, and limited retries.");
+CheckPowerOff();
+Console.WriteLine("PASS: upstream packet fixtures, changed pixels, settings replay, limited retries, and panel shutdown.");
 
 if (args.Contains("--hardware", StringComparer.Ordinal) && OperatingSystem.IsWindows())
 {
@@ -103,6 +104,25 @@ static void CheckSessionRecovery()
     }
 }
 
+static void CheckPowerOff()
+{
+    var panel = new FakeDisplay("COM4");
+    var connections = 0;
+    using var session = new DisplaySession(_ =>
+    {
+        connections++;
+        return panel;
+    });
+    session.PowerOff();
+    Require(connections == 0, "Powering off a disconnected panel must not wake it.");
+
+    session.Present(new byte[FrameEncoder.FrameBytes]);
+    session.PowerOff();
+    session.PowerOff();
+    Require(connections == 1 && panel.PowerOffs == 1 && panel.Closed && session.ConnectedPort is null,
+        "Power off must send one shutdown command and release the serial connection.");
+}
+
 static byte[] CreateFrame(int width, int height)
 {
     var frame = new byte[width * height * 4];
@@ -135,6 +155,7 @@ sealed class FakeDisplay(string portName) : IDisplayConnection
     public FrameRegion LastRegion { get; private set; }
     public bool FailWrites { get; set; }
     public bool Closed { get; private set; }
+    public int PowerOffs { get; private set; }
     public void PrepareDisplay() { }
     public void SetOrientation(PanelOrientation orientation) => Orientation = orientation;
     public void SetBrightness(int brightness) => Brightness = brightness;
@@ -150,7 +171,11 @@ sealed class FakeDisplay(string portName) : IDisplayConnection
         if (FailWrites)
             throw new IOException("Simulated disconnect");
     }
-    public void PowerOff() => Dispose();
+    public void PowerOff()
+    {
+        PowerOffs++;
+        Dispose();
+    }
     public void Dispose()
     {
         Closed = true;

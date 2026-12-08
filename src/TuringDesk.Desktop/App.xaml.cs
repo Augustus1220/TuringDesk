@@ -48,6 +48,13 @@ public partial class App : Application
         else console.Show();
     }
 
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        if (!e.Cancel && MainWindow is MainWindow console)
+            console.EndWindowsSession();
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         wait?.Unregister(null);

@@ -38,6 +38,8 @@ public partial class MainWindow : Window
     private Sample latest;
     private CancellationTokenSource? transferCancellation;
     private Task? transfer;
+    private Task<string?>? frameWrite;
+    private Task<bool>? panelStop;
     private Task? sampling;
     private Task? poweringOff;
     private long retryAt;
@@ -197,12 +199,13 @@ public partial class MainWindow : Window
         transferCancellation = cancellation;
         try
         {
-            var port = await Task.Run(() =>
+            frameWrite = Task.Run(() =>
             {
                 panel.Configure(request.Orientation, request.Brightness);
                 panel.Present(output, cancellation.Token);
                 return panel.ConnectedPort;
             });
+            var port = await frameWrite;
             if (wantedOn && !shuttingDown)
             {
                 online = true;
@@ -238,6 +241,7 @@ public partial class MainWindow : Window
     {
         if (wantedOn || shuttingDown || poweringOff is { IsCompleted: false })
             return;
+        panelStop = null;
         wantedOn = true;
         retryAt = failures = 0;
         SetStatus("正在唤醒副屏", "设备休眠时，自动识别可能需要十几秒。");
@@ -255,30 +259,42 @@ public partial class MainWindow : Window
     private async Task PowerOffAsync()
     {
         var wasOnline = online;
-        wantedOn = online = false;
+        var stopped = StopPanel();
         SetStatus(wasOnline ? "正在关闭副屏" : "正在停止连接", "正在释放串口。");
         WakeButton.IsEnabled = OffButton.IsEnabled = false;
-        transferCancellation?.Cancel();
         try
         {
-            if (transfer is not null)
-                await transfer;
-            // The connection might complete between the click and cancellation.
-            var closed = await Task.Run(() =>
-            {
-                if (panel.ConnectedPort is null)
-                    return false;
-                panel.PowerOff();
-                return true;
-            });
-            SetStatus(closed ? "副屏已关闭" : "副屏未连接",
-                closed ? "需要时可以再次开启。" : "已停止自动连接。");
+            var closed = await stopped;
+            if (!shuttingDown)
+                SetStatus(closed ? "副屏已关闭" : "副屏未连接",
+                    closed ? "需要时可以再次开启。" : "已停止自动连接。");
         }
         catch (Exception error) when (error is IOException or TimeoutException or UnauthorizedAccessException)
         {
-            SetStatus("副屏已断开", "无法确认副屏是否关屏。");
+            if (!shuttingDown)
+                SetStatus("副屏已断开", "无法确认副屏是否关屏。");
             Debug.WriteLine(error);
         }
+    }
+
+    private Task<bool> StopPanel()
+    {
+        wantedOn = online = false;
+        transferCancellation?.Cancel();
+        var pending = frameWrite;
+        // Windows can wait for this task during shutdown without pumping the UI dispatcher.
+        return panelStop ??= Task.Run(async () =>
+        {
+            if (pending is not null)
+            {
+                try { await pending.ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+                catch (Exception error) { Debug.WriteLine(error); }
+            }
+            var connected = panel.ConnectedPort is not null;
+            panel.PowerOff();
+            return connected;
+        });
     }
 
     private void SetStatus(string status, string detail)
@@ -637,6 +653,25 @@ public partial class MainWindow : Window
             DragMove();
     }
 
+    private Task<bool> BeginShutdown()
+    {
+        if (shuttingDown)
+            return panelStop!;
+        shuttingDown = true;
+        timer.Stop();
+        var stopped = StopPanel();
+        SavePreferences();
+        return stopped;
+    }
+
+    internal void EndWindowsSession()
+    {
+        var stopped = BeginShutdown();
+        canClose = true;
+        try { _ = stopped.Wait(TimeSpan.FromSeconds(3)); }
+        catch (AggregateException error) { Debug.WriteLine(error); }
+    }
+
     private async void CloseWindow(object? sender, CancelEventArgs e)
     {
         if (canClose)
@@ -644,15 +679,10 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (shuttingDown)
             return;
-        shuttingDown = true;
-        timer.Stop();
-        SavePreferences();
-        transferCancellation?.Cancel();
+        var stopped = BeginShutdown();
         try
         {
-            await Task.WhenAll(sampling ?? Task.CompletedTask, transfer ?? Task.CompletedTask,
-                poweringOff ?? Task.CompletedTask);
-            await Task.Run(panel.Dispose);
+            await Task.WhenAll(stopped, sampling ?? Task.CompletedTask);
         }
         catch (Exception error)
         {
@@ -660,7 +690,9 @@ public partial class MainWindow : Window
         }
         finally
         {
-            telemetry.Dispose();
+            panel.Dispose();
+            try { telemetry.Dispose(); }
+            catch (Exception error) { Debug.WriteLine(error); }
             tray.Visible = false;
             tray.ContextMenuStrip?.Dispose();
             tray.Dispose();
