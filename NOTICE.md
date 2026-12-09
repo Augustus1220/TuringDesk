@@ -21,3 +21,7 @@ to C#, added Windows USB endpoint discovery, and bounded connection and I/O wait
 
 The adapted source is licensed under GPL-3.0-or-later. See [LICENSE](LICENSE).
 `System.IO.Ports` is a separate Microsoft dependency distributed under the MIT license.
+
+The optional FPS reader uses the read-only `RTSSSharedMemoryV2` interface
+documented in the RivaTuner Statistics Server SDK (`RTSSSharedMemory.h`).
+RTSS is distributed separately by its author.

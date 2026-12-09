@@ -7,7 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <AssemblyName>TuringDesk</AssemblyName>
-    <Version>1.4.1</Version>
+    <Version>1.5.0</Version>
     <ApplicationIcon>Assets/TuringDesk.ico</ApplicationIcon>
     <ApplicationManifest Condition="'$(ApplicationManifest)' == ''">app.manifest</ApplicationManifest>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>

@@ -39,7 +39,9 @@ internal sealed record Preferences(PanelOrientation Orientation = PanelOrientati
                 {
                     Brightness = Math.Clamp(value.Brightness, 0, 100),
                     Appearance = Enum.IsDefined(value.Appearance) ? value.Appearance : AppearanceMode.System,
-                    PinnedTemplate = value.PinnedTemplate is { IsValid: true } ? value.PinnedTemplate : null
+                    PortraitCanvas = CanvasTemplates.UpdateSavedPortrait(value.PortraitCanvas),
+                    PinnedTemplate = value.PinnedTemplate is { IsValid: true } pinned
+                        ? pinned with { Canvas = CanvasTemplates.UpdateSavedPortrait(pinned.Canvas) } : null
                 };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)

@@ -23,6 +23,7 @@ internal static class Metrics
         External("dimm-2-temperature", "内存条 2 温度", "DIMM 2 TEMP", " °C", "0.0", ExternalSensors.DimmSources),
         new("download", "下载速度", "DOWNLOAD", s => Rate(s.Download)),
         new("upload", "上传速度", "UPLOAD", s => Rate(s.Upload)),
+        new("game-fps", "游戏帧率 (FPS)", "FPS", s => Unit(s.GameFps, ""), RtssFramerate.Source),
         new("cpu-load", "CPU 负载", "CPU LOAD", s => Unit(s.Cpu, "%")),
         External("cpu-temperature", "CPU 温度", "CPU TEMP", " °C", "0.0"),
         External("cpu-clock", "CPU 频率", "CPU CLOCK", " MHz"),
@@ -54,6 +55,7 @@ internal static class Metrics
         "memory-usage" => sample.Memory, "memory-used" => sample.RamUsed / BytesPerCapacityUnit,
         "memory-total" => sample.RamTotal / BytesPerCapacityUnit,
         "download" => sample.Download / 1048576.0, "upload" => sample.Upload / 1048576.0,
+        "game-fps" => sample.GameFps,
         "gpu-clock" => sample.GpuClock, "gpu-memory-clock" => sample.GpuMemoryClock,
         "gpu-vram-used" => sample.GpuVramUsed / BytesPerCapacityUnit, "gpu-vram-total" => sample.GpuVramTotal / BytesPerCapacityUnit,
         "gpu-vram-percent" => VramPercent(sample), "cpu-clock-ghz" => sample.Sensor("cpu-clock")?.Value / 1000,
@@ -69,6 +71,7 @@ internal static class Metrics
         "gpu-clock" => 3500, "gpu-memory-clock" => 15000, "gpu-power" => 400,
         "gpu-vram-used" or "gpu-vram-total" => 16,
         "memory-used" or "memory-total" => 32,
+        "game-fps" => 240,
         _ => 100
     };
 

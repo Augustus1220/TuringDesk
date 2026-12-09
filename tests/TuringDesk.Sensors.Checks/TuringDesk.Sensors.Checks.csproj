@@ -11,7 +11,11 @@
     <Compile Include="../../src/TuringDesk.Desktop/DirectHardware.cs" Link="DirectHardware.cs" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <Compile Include="../../src/TuringDesk.Desktop/Telemetry.cs" Link="Telemetry.cs" />
+    <Compile Include="../../src/TuringDesk.Desktop/RtssFramerate.cs" Link="RtssFramerate.cs" />
     <Compile Include="../../src/TuringDesk.Desktop/DashboardLayout.cs" Link="DashboardLayout.cs" />
     <Compile Include="../../src/TuringDesk.Desktop/CanvasLayout.cs" Link="CanvasLayout.cs" />
+    <Compile Include="../../src/TuringDesk.Desktop/CanvasTemplates.cs" Link="CanvasTemplates.cs" />
+    <EmbeddedResource Include="../../docs/themes/7800x3d-4070-ti-super-dark.json;../../docs/themes/7800x3d-4070-ti-super-light.json"
+                      LogicalName="TuringDesk.Templates.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

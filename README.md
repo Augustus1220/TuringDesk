@@ -21,6 +21,7 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压，两根 DIMM 的温度 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
 | [MSI Afterburner（小飞机）](https://www.msi.com/Landing/afterburner/graphics-cards) | CPU 温度、频率、封装功耗和 GPU 核心电压 | 保持 Afterburner 运行，并在「设置 → 监控」启用所需指标。TuringDesk 读取监控共享内存 |
 | [HWiNFO](https://www.hwinfo.com/) | 默认补足 CPU 电压和 DDR5 DIMM 温度；开启优先模式可读取更多指标 | 见下方首次配置 |
+| [RivaTuner Statistics Server（RTSS）](https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/) | 前台游戏帧率（FPS） | 运行 RTSS，并让它检测游戏；TuringDesk 通过只读共享内存取数 |
 
 读数取决于硬件、驱动以及监控工具导出的指标。没有读数时，布局显示「—」，传感器列表会标明数据源的连接状态，并为缺失的 CPU 电压和 DIMM 温度提供说明。
 
@@ -58,6 +59,8 @@ HWiNFO 64 免费版可供个人非商业使用。其 12 小时限制适用于共
 黑色和白色布局已内置。点主窗口实时预览旁的「模板」，在模板库选择布局并实时预览，再点「应用到副屏」或「设为开机模板」。当前布局可命名并保存副本。坐标画布的「模板库」可保存正在编辑的布局，也可载入同方向的模板继续调整。内置模板的文字和 CPU、GPU、内存图标都是可编辑组件。表里的 JSON 可用于分享和手动导入。
 
 黑白英文版的 CPU、GPU 和内存占用都使用蓝绿渐变细进度条。温度用低饱和度的冷暖色区分。色彩量程可在组件属性中调整。未取得读数时显示「—」，进度条只保留底轨。内存和显存容量按 1024 进位，界面统一标为 GB。
+
+黑白竖屏模板在右上角显示 FPS，现有未编辑的内置布局及开机模板也会更新。实时帧率来自 RTSS 已识别的前台应用。RTSS 未运行、游戏未被识别或帧率停止更新时显示「—」。自定义布局可在传感器列表中选择「游戏帧率 (FPS)」加入画布。
 
 ## 管理员与登录启动
 

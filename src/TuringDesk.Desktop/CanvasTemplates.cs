@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 
 namespace TuringDesk.Desktop;
 
@@ -11,6 +12,19 @@ internal static class CanvasTemplates
         new(() => (ReadPortrait("dark"), ReadPortrait("light")));
 
     public static (CanvasLayout Dark, CanvasLayout Light) Portrait => PortraitLayouts.Value;
+
+    public static CanvasLayout? UpdateSavedPortrait(CanvasLayout? saved)
+    {
+        if (saved is not { Width: 480, Height: 800, Widgets: not null })
+            return saved;
+        var (dark, light) = Portrait;
+        var current = saved.Background == dark.Background ? dark : light;
+        // The FPS badge adds three widgets to the original layout. Match the whole original before upgrading.
+        return saved.Version == current.Version && saved.Background == current.Background &&
+               saved.Picture == current.Picture && saved.Widgets.Length == current.Widgets.Length - 3 &&
+               current.Widgets.Take(saved.Widgets.Length).SequenceEqual(saved.Widgets)
+            ? current : saved;
+    }
 
     private static CanvasLayout ReadPortrait(string mode)
     {

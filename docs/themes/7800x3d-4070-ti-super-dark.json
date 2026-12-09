@@ -607,6 +607,35 @@
       "font": 22,
       "color": "#F6F8FC",
       "alignRight": true
+    },
+    {
+      "kind": "background",
+      "x": 325,
+      "y": 14,
+      "width": 131,
+      "height": 43,
+      "color": "#192B34"
+    },
+    {
+      "kind": "number",
+      "x": 327,
+      "y": 15,
+      "width": 82,
+      "height": 42,
+      "metric": "game-fps",
+      "font": 30,
+      "color": "#BFEAF0",
+      "alignRight": true
+    },
+    {
+      "kind": "text",
+      "x": 410,
+      "y": 25,
+      "width": 45,
+      "height": 29,
+      "text": "FPS",
+      "font": 16,
+      "color": "#A4CDD5"
     }
   ]
 }

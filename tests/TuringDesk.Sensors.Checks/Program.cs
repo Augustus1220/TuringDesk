@@ -164,7 +164,48 @@ Expect(Metrics.Number("gpu-vram-percent", vramSample) == 50 &&
        Metrics.Number("gpu-vram-percent", vramSample with { GpuVramTotal = 0 }) is null &&
        Metrics.Get("gpu-vram-summary").Format(vramSample) == "8 / 16 GB",
     "VRAM usage tracks actual capacity and remains unavailable without a valid total");
-Console.WriteLine("External sensor and layout checks passed.");
+using (var rtssMap = MemoryMappedFile.CreateNew(null, 32 + 2 * 320))
+using (var rtss = rtssMap.CreateViewAccessor(0, 32 + 2 * 320))
+{
+    rtss.Write(0, 0x52545353u);
+    rtss.Write(4, 0x00020015u);
+    rtss.Write(8, 320u);
+    rtss.Write(12, 32u);
+    rtss.Write(16, 2u);
+    WriteGame(32, 100, 4_000, 5_000, 60);
+    WriteGame(352, 200, 4_000, 5_000, 144);
+    Expect(RtssFramerate.Read(rtss, 200, 5200) == 144 && RtssFramerate.Read(rtss, 1, 5200) is null,
+        "RTSS shows only the foreground process's fresh FPS using the advertised stride");
+    Expect(RtssFramerate.Read(rtss, 200, 11_000) is null, "RTSS rejects readings from games that stopped rendering");
+    WriteGame(352, 200, uint.MaxValue - 999, 1000, 288);
+    Expect(RtssFramerate.Read(rtss, 200, 1200) == 144, "RTSS frame timing survives a tick counter wrap");
+    rtss.Write(16, 3u);
+    Expect(RtssFramerate.Read(rtss, 200, 1200) is null, "RTSS rejects a truncated application table");
+    rtss.Write(16, 2u);
+    rtss.Write(0, 0xDEADu);
+    Expect(RtssFramerate.Read(rtss, 200, 1200) is null, "RTSS rejects a closed mapping");
+
+    void WriteGame(int offset, uint pid, uint begin, uint end, uint frames)
+    {
+        rtss.Write(offset, pid);
+        rtss.Write(offset + 268, begin);
+        rtss.Write(offset + 272, end);
+        rtss.Write(offset + 276, frames);
+    }
+}
+Expect(Metrics.Get("game-fps").Format(default) == "—" &&
+       Metrics.Get("game-fps").Format(sample with { GameFps = 144 }) == "144" &&
+       Metrics.Number("game-fps", sample with { GameFps = 144 }) == 144,
+    "FPS supports both canvas numbers and graphs and renders an empty state");
+foreach (var template in new[] { CanvasTemplates.Portrait.Dark, CanvasTemplates.Portrait.Light })
+{
+    var legacy = template with { Widgets = template.Widgets[..^3] };
+    Expect(template.Widgets[^2] is { Metric: "game-fps", X: > 300, Y: < 25 } &&
+           CanvasTemplates.UpdateSavedPortrait(legacy) == template, "The original portrait template gains the FPS badge");
+    legacy.Widgets[1] = legacy.Widgets[1] with { Text = "Custom title" };
+    Expect(CanvasTemplates.UpdateSavedPortrait(legacy) == legacy, "Customized portraits retain their saved layout");
+}
+Console.WriteLine("External sensor, RTSS FPS and layout checks passed.");
 
 if (args.Contains("--live"))
 {
@@ -174,6 +215,7 @@ if (args.Contains("--live"))
     var live = telemetry.Read();
     Console.WriteLine($"Windows CPU: {Metrics.Get("cpu-load").Format(live)}, RAM: {Metrics.Get("memory-used").Format(live)}");
     Console.WriteLine($"NVIDIA NVML: {Metrics.Get("gpu-temperature").Format(live)}, {Metrics.Get("gpu-power").Format(live)}");
+    Console.WriteLine($"RTSS foreground FPS: {Metrics.Get("game-fps").Format(live)}");
     Console.WriteLine($"LibreHardwareMonitor: {live.External?.LibreConnected}, MSI Afterburner: {live.External?.AfterburnerConnected}");
     foreach (var id in new[] { "cpu-voltage", "dimm-1-temperature", "dimm-2-temperature" })
         Console.WriteLine($"{id}: {Metrics.Get(id).Format(live)} · {live.Sensor(id)?.Source ?? "unavailable"}");

@@ -117,6 +117,8 @@ internal partial class SensorBrowser : Window
 
         private string? MissingSensorHint(Sample sample)
         {
+            if (Id == "game-fps")
+                return "运行 RTSS 并切到它已识别的游戏窗口后，这里会显示游戏帧率。";
             if (Id is not ("cpu-voltage" or "dimm-1-temperature" or "dimm-2-temperature"))
                 return null;
             if (sample.External is { LibreConnected: true } or { HwInfoConnected: true })
