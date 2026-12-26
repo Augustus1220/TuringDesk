@@ -105,7 +105,10 @@ internal partial class SensorBrowser : Window
             var hint = value == "—" ? MissingSensorHint(sample) : null;
             var source = reading?.Source ?? (hint is null ? metric.Provider : "缺少数据");
             var details = reading is { Channel.Length: > 0 } data ? $"{source} · {data.Channel}" : hint ?? source;
-            var displaySource = DisplayProvider(source);
+            var displaySource = Id == "game-fps"
+                ? reading is { Channel.Length: > 0 } game
+                    ? $"{source} · {game.Channel}" : "PresentMon · 等待游戏帧"
+                : DisplayProvider(source);
             if ((Value, Source, Details) == (value, displaySource, details))
                 return;
             (Value, Source, Details) = (value, displaySource, details);
@@ -118,7 +121,7 @@ internal partial class SensorBrowser : Window
         private string? MissingSensorHint(Sample sample)
         {
             if (Id == "game-fps")
-                return "PresentMon 会在后台读取前台渲染程序的帧率。切到游戏后等待一次更新。";
+                return "PresentMon 正等待游戏渲染数据。已识别的游戏在后台仍有帧时也会持续显示。";
             if (Id is not ("cpu-voltage" or "dimm-1-temperature" or "dimm-2-temperature"))
                 return null;
             if (sample.External is { LibreConnected: true } or { HwInfoConnected: true })

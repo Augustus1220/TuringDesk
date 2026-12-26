@@ -6,58 +6,105 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace TuringDesk.Desktop;
 
-internal sealed class PresentMonFramerate : IDisposable
+internal sealed record GameFramerate(uint ProcessId, string ProcessName, double Fps, int FrameCount, bool GameLibrary);
+
+internal sealed class PresentMonFramerate(string? session = null) : IDisposable
 {
     public const string Source = "PresentMon (ETW)";
     private readonly object gate = new();
     private readonly string executable = Path.Combine(AppContext.BaseDirectory, "PresentMon.exe");
-    private readonly string sessionName = $"TuringDesk-FPS-{GetCurrentSession()}";
+    private readonly string sessionName = session ?? $"TuringDesk-FPS-{GetCurrentSession()}";
     private Process? capture;
     private PresentMonSamples? samples;
     private uint target;
     private long retryAt;
     private bool disposed;
 
-    public double? Read()
+    public GameFramerate? Read()
     {
         var processId = ForegroundProcess();
         lock (gate)
         {
             if (disposed) return null;
-            if (processId != target)
-            {
-                Stop();
-                target = processId;
-                retryAt = 0;
-            }
-            if (processId == 0) return null;
             if (capture is null || capture.HasExited)
             {
                 Stop();
                 if (Environment.TickCount64 >= retryAt)
                 {
                     retryAt = Environment.TickCount64 + 10_000;
-                    Start(processId);
+                    Start();
                 }
                 return null;
             }
 
-            var reading = samples?.Take(Stopwatch.GetTimestamp());
-            return ForegroundProcess() == processId ? reading : null;
+            var frames = samples!.Take(Stopwatch.GetTimestamp());
+            var candidates = new List<GameFramerate>();
+            foreach (var frame in frames)
+            {
+                if (frame.ProcessId == (uint)Environment.ProcessId) continue;
+                try
+                {
+                    using var process = Process.GetProcessById((int)frame.ProcessId);
+                    var gameLibrary = IsGameLibrary(process);
+                    if (gameLibrary || frame.ProcessId == processId || frame.ProcessId == target)
+                        candidates.Add(new(frame.ProcessId, process.ProcessName + ".exe", frame.Fps, frame.FrameCount, gameLibrary));
+                }
+                catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception)
+                { Debug.WriteLine(error); }
+            }
+            var reading = Select(candidates, processId, target);
+            target = reading?.ProcessId ?? (target != 0 && IsRunning(target) ? target : 0);
+            return reading;
         }
     }
 
-    private void Start(uint processId)
+    internal static GameFramerate? Select(IReadOnlyList<GameFramerate> candidates, uint foreground, uint previous)
+    {
+        var foregroundReading = candidates.FirstOrDefault(frame => frame.ProcessId == foreground);
+        if (foregroundReading is { GameLibrary: true }) return foregroundReading;
+        var previousReading = candidates.FirstOrDefault(frame => frame.ProcessId == previous);
+        if (previousReading is { GameLibrary: true }) return previousReading;
+        return candidates.Where(frame => frame.GameLibrary).OrderByDescending(frame => frame.FrameCount).FirstOrDefault()
+            ?? foregroundReading ?? previousReading;
+    }
+
+    private static bool IsRunning(uint pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            return !process.HasExited;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception) { return false; }
+    }
+
+    private static bool IsGameLibrary(Process process)
+    {
+        try
+        {
+            var path = process.MainModule?.FileName;
+            if (path is null) return false;
+            return path.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase) ||
+                   path.Contains(@"\XboxGames\", StringComparison.OrdinalIgnoreCase) ||
+                   path.Contains(@"\GOG Games\", StringComparison.OrdinalIgnoreCase) ||
+                   (path.Contains(@"\Epic Games\", StringComparison.OrdinalIgnoreCase) &&
+                    !path.Contains(@"\Epic Games\Launcher\", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception or NotSupportedException)
+        { return false; }
+    }
+
+    private void Start()
     {
         if (!File.Exists(executable)) return;
-        var readings = new PresentMonSamples(processId);
-        var process = CreateProcess("--process_id", processId.ToString(CultureInfo.InvariantCulture),
-            "--output_stdout", "--no_console_stats", "--v1_metrics", "--qpc_time", "--no_track_display",
-            "--no_track_gpu", "--no_track_input", "--terminate_on_proc_exit", "--stop_existing_session");
+        var readings = new PresentMonSamples();
+        var process = CreateProcess("--output_stdout", "--no_console_stats", "--v1_metrics", "--qpc_time", "--no_track_display",
+            "--no_track_gpu", "--no_track_input", "--stop_existing_session");
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data is { } line) readings.Add(line, Stopwatch.GetTimestamp());
@@ -173,10 +220,12 @@ internal sealed class PresentMonFramerate : IDisposable
 }
 
 // PresentMon v1 CSV records a present interval and absolute QPC timestamp per swap chain.
-internal sealed class PresentMonSamples(uint processId)
+internal sealed record PresentMonProcessReading(uint ProcessId, double Fps, int FrameCount);
+
+internal sealed class PresentMonSamples
 {
     private readonly object gate = new();
-    private readonly Dictionary<ulong, (int Count, double Milliseconds, long Last)> chains = new();
+    private readonly Dictionary<(uint ProcessId, ulong Chain), (int Count, double Milliseconds, long Last)> chains = new();
     private int pidColumn = -1, chainColumn, intervalColumn, qpcColumn;
 
     public void Add(string line, long now)
@@ -209,27 +258,29 @@ internal sealed class PresentMonSamples(uint processId)
                 _ = long.TryParse(field, out timestamp);
             column++;
         }
-        if (pid != processId || chain == 0 || interval is < 0.1 or > 5000 || !double.IsFinite(interval) ||
+        if (pid == 0 || chain == 0 || interval is < 0.1 or > 5000 || !double.IsFinite(interval) ||
             !IsFresh(timestamp, now)) return;
         lock (gate)
         {
-            chains.TryGetValue(chain, out var previous);
-            chains[chain] = IsFresh(previous.Last, timestamp)
+            var key = (pid, chain);
+            chains.TryGetValue(key, out var previous);
+            chains[key] = IsFresh(previous.Last, timestamp)
                 ? (previous.Count + 1, previous.Milliseconds + interval, timestamp)
                 : (1, interval, timestamp);
         }
     }
 
-    public double? Take(long now)
+    public IReadOnlyList<PresentMonProcessReading> Take(long now)
     {
         lock (gate)
         {
-            (int Count, double Milliseconds, long Last) best = default;
-            foreach (var chain in chains.Values)
-                if (IsFresh(chain.Last, now) && chain.Count > best.Count)
-                    best = chain;
+            var best = new Dictionary<uint, PresentMonProcessReading>();
+            foreach (var (key, chain) in chains)
+                if (IsFresh(chain.Last, now) &&
+                    (!best.TryGetValue(key.ProcessId, out var previous) || chain.Count > previous.FrameCount))
+                    best[key.ProcessId] = new(key.ProcessId, 1000 * chain.Count / chain.Milliseconds, chain.Count);
             chains.Clear();
-            return best.Count == 0 ? null : 1000 * best.Count / best.Milliseconds;
+            return best.Values.ToArray();
         }
     }
 

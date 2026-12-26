@@ -164,7 +164,7 @@ Expect(Metrics.Number("gpu-vram-percent", vramSample) == 50 &&
        Metrics.Number("gpu-vram-percent", vramSample with { GpuVramTotal = 0 }) is null &&
        Metrics.Get("gpu-vram-summary").Format(vramSample) == "8 / 16 GB",
     "VRAM usage tracks actual capacity and remains unavailable without a valid total");
-var fpsSamples = new PresentMonSamples(200);
+var fpsSamples = new PresentMonSamples();
 const string fpsHeader = "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,QPCTime";
 fpsSamples.Add(fpsHeader, 0);
 var clock = 10 * System.Diagnostics.Stopwatch.Frequency;
@@ -174,13 +174,23 @@ fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.025,0,25,{clock}", clock);
 fpsSamples.Add($"main.exe,200,0x0002,DXGI,0,0,0,1.0,0,2,{clock}", clock);
 fpsSamples.Add($"other.exe,100,0x0001,DXGI,0,0,0,1.0,0,1,{clock}", clock);
 fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,NaN,{clock}", clock);
-Expect(Math.Abs(fpsSamples.Take(clock)!.Value - 2000.0 / 35) < 0.001,
-    "PresentMon averages frame intervals for the main foreground swap chain without counting unrelated or invalid frames");
-Expect(fpsSamples.Take(clock) is null, "PresentMon does not repeat the prior sampling window");
+var liveFrames = fpsSamples.Take(clock);
+Expect(Math.Abs(liveFrames.Single(frame => frame.ProcessId == 200).Fps - 2000.0 / 35) < 0.001 &&
+       liveFrames.Single(frame => frame.ProcessId == 100).Fps == 1000,
+    "PresentMon averages the main swap chain separately for each process and ignores invalid frames");
+Expect(fpsSamples.Take(clock).Count == 0, "PresentMon does not repeat the prior sampling window");
 fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,10,{clock}", clock);
-Expect(fpsSamples.Take(clock + 6 * System.Diagnostics.Stopwatch.Frequency) is null, "PresentMon discards stale frame timestamps");
+Expect(fpsSamples.Take(clock + 6 * System.Diagnostics.Stopwatch.Frequency).Count == 0, "PresentMon discards stale frame timestamps");
 fpsSamples.Add("malformed,row", clock);
-Expect(fpsSamples.Take(clock) is null, "PresentMon ignores incomplete CSV rows");
+Expect(fpsSamples.Take(clock).Count == 0, "PresentMon ignores incomplete CSV rows");
+var game = new GameFramerate(200, "game.exe", 144, 288, true);
+var desktop = new GameFramerate(100, "desktop.exe", 60, 120, false);
+Expect(PresentMonFramerate.Select([game, desktop], 100, 0) == game &&
+       PresentMonFramerate.Select([game], 0, 200) == game, "Background games retain real FPS when the monitoring window takes focus");
+Expect(PresentMonFramerate.Select([desktop], 0, 200) is null, "An ended game does not get replaced by unselected desktop FPS");
+var otherGame = new GameFramerate(300, "other.exe", 120, 240, true);
+Expect(PresentMonFramerate.Select([game, otherGame], 300, 200) == otherGame,
+    "Focusing another recognized game switches the FPS target");
 Expect(Metrics.Get("game-fps").Format(default) == "—" &&
        Metrics.Get("game-fps").Format(sample with { GameFps = 144 }) == "144" &&
        Metrics.Number("game-fps", sample with { GameFps = 144 }) == 144,
@@ -194,6 +204,16 @@ foreach (var template in new[] { CanvasTemplates.Portrait.Dark, CanvasTemplates.
     Expect(CanvasTemplates.UpdateSavedPortrait(legacy) == legacy, "Customized portraits retain their saved layout");
 }
 Console.WriteLine("External sensor, PresentMon FPS and layout checks passed.");
+
+if (args.Contains("--fps-live"))
+{
+    using var monitor = new PresentMonFramerate($"TuringDesk-FPS-Check-{Environment.ProcessId}");
+    _ = monitor.Read();
+    Thread.Sleep(3000);
+    var result = monitor.Read();
+    Console.WriteLine(result is null ? "No selected rendering process." :
+        $"PresentMon: {result.ProcessName} {result.ProcessId} · {result.Fps:0.0} FPS ({result.FrameCount} frames)");
+}
 
 if (args.Contains("--live"))
 {

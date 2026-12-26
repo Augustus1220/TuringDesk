@@ -12,10 +12,13 @@ namespace TuringDesk.Desktop;
 internal readonly record struct Sample(DateTime Time, double? Cpu, double? Gpu,
     double? GpuTemperature, double? Memory, double? Download, double? Upload,
     double? GpuClock, double? GpuMemoryClock, double? GpuVramUsed, double? GpuVramTotal,
-    double? GpuPower, double? RamUsed, double? RamTotal, ExternalSample? External = null, double? GameFps = null)
+    double? GpuPower, double? RamUsed, double? RamTotal, ExternalSample? External = null,
+    double? GameFps = null, string? GameFpsProcess = null)
 {
     public SensorReading? Sensor(string id) =>
-        External?.Readings.TryGetValue(id, out var reading) == true ? reading : null;
+        id == "game-fps" && GameFps is double fps
+            ? new SensorReading(fps, PresentMonFramerate.Source, GameFpsProcess ?? "")
+            : External?.Readings.TryGetValue(id, out var reading) == true ? reading : null;
 }
 
 internal sealed class Telemetry : IDisposable
@@ -93,10 +96,11 @@ internal sealed class Telemetry : IDisposable
             }
         }
         var (download, upload) = NetworkRates();
+        var frames = framerate.Read();
         return new(DateTime.Now, Reading("cpu-load") ?? cpu, load, temperature, Reading("memory-usage") ?? ram, download, upload,
             coreClock, memoryClock, vramUsed, vramTotal, watts,
             Reading("memory-used") ?? (ram.HasValue ? memory.TotalPhysical - memory.AvailablePhysical : null),
-            Reading("memory-total") ?? (ram.HasValue ? memory.TotalPhysical : null), sensors, framerate.Read());
+            Reading("memory-total") ?? (ram.HasValue ? memory.TotalPhysical : null), sensors, frames?.Fps, frames?.ProcessName);
     }
 
     public void Dispose()
