@@ -164,35 +164,23 @@ Expect(Metrics.Number("gpu-vram-percent", vramSample) == 50 &&
        Metrics.Number("gpu-vram-percent", vramSample with { GpuVramTotal = 0 }) is null &&
        Metrics.Get("gpu-vram-summary").Format(vramSample) == "8 / 16 GB",
     "VRAM usage tracks actual capacity and remains unavailable without a valid total");
-using (var rtssMap = MemoryMappedFile.CreateNew(null, 32 + 2 * 320))
-using (var rtss = rtssMap.CreateViewAccessor(0, 32 + 2 * 320))
-{
-    rtss.Write(0, 0x52545353u);
-    rtss.Write(4, 0x00020015u);
-    rtss.Write(8, 320u);
-    rtss.Write(12, 32u);
-    rtss.Write(16, 2u);
-    WriteGame(32, 100, 4_000, 5_000, 60);
-    WriteGame(352, 200, 4_000, 5_000, 144);
-    Expect(RtssFramerate.Read(rtss, 200, 5200) == 144 && RtssFramerate.Read(rtss, 1, 5200) is null,
-        "RTSS shows only the foreground process's fresh FPS using the advertised stride");
-    Expect(RtssFramerate.Read(rtss, 200, 11_000) is null, "RTSS rejects readings from games that stopped rendering");
-    WriteGame(352, 200, uint.MaxValue - 999, 1000, 288);
-    Expect(RtssFramerate.Read(rtss, 200, 1200) == 144, "RTSS frame timing survives a tick counter wrap");
-    rtss.Write(16, 3u);
-    Expect(RtssFramerate.Read(rtss, 200, 1200) is null, "RTSS rejects a truncated application table");
-    rtss.Write(16, 2u);
-    rtss.Write(0, 0xDEADu);
-    Expect(RtssFramerate.Read(rtss, 200, 1200) is null, "RTSS rejects a closed mapping");
-
-    void WriteGame(int offset, uint pid, uint begin, uint end, uint frames)
-    {
-        rtss.Write(offset, pid);
-        rtss.Write(offset + 268, begin);
-        rtss.Write(offset + 272, end);
-        rtss.Write(offset + 276, frames);
-    }
-}
+var fpsSamples = new PresentMonSamples(200);
+const string fpsHeader = "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,QPCTime";
+fpsSamples.Add(fpsHeader, 0);
+var clock = 10 * System.Diagnostics.Stopwatch.Frequency;
+var tick = System.Diagnostics.Stopwatch.Frequency / 100;
+fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,10,{clock - tick}", clock);
+fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.025,0,25,{clock}", clock);
+fpsSamples.Add($"main.exe,200,0x0002,DXGI,0,0,0,1.0,0,2,{clock}", clock);
+fpsSamples.Add($"other.exe,100,0x0001,DXGI,0,0,0,1.0,0,1,{clock}", clock);
+fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,NaN,{clock}", clock);
+Expect(Math.Abs(fpsSamples.Take(clock)!.Value - 2000.0 / 35) < 0.001,
+    "PresentMon averages frame intervals for the main foreground swap chain without counting unrelated or invalid frames");
+Expect(fpsSamples.Take(clock) is null, "PresentMon does not repeat the prior sampling window");
+fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,10,{clock}", clock);
+Expect(fpsSamples.Take(clock + 6 * System.Diagnostics.Stopwatch.Frequency) is null, "PresentMon discards stale frame timestamps");
+fpsSamples.Add("malformed,row", clock);
+Expect(fpsSamples.Take(clock) is null, "PresentMon ignores incomplete CSV rows");
 Expect(Metrics.Get("game-fps").Format(default) == "—" &&
        Metrics.Get("game-fps").Format(sample with { GameFps = 144 }) == "144" &&
        Metrics.Number("game-fps", sample with { GameFps = 144 }) == 144,
@@ -205,17 +193,17 @@ foreach (var template in new[] { CanvasTemplates.Portrait.Dark, CanvasTemplates.
     legacy.Widgets[1] = legacy.Widgets[1] with { Text = "Custom title" };
     Expect(CanvasTemplates.UpdateSavedPortrait(legacy) == legacy, "Customized portraits retain their saved layout");
 }
-Console.WriteLine("External sensor, RTSS FPS and layout checks passed.");
+Console.WriteLine("External sensor, PresentMon FPS and layout checks passed.");
 
 if (args.Contains("--live"))
 {
     using var telemetry = new Telemetry();
     _ = telemetry.Read();
-    Thread.Sleep(200);
+    Thread.Sleep(2200);
     var live = telemetry.Read();
     Console.WriteLine($"Windows CPU: {Metrics.Get("cpu-load").Format(live)}, RAM: {Metrics.Get("memory-used").Format(live)}");
     Console.WriteLine($"NVIDIA NVML: {Metrics.Get("gpu-temperature").Format(live)}, {Metrics.Get("gpu-power").Format(live)}");
-    Console.WriteLine($"RTSS foreground FPS: {Metrics.Get("game-fps").Format(live)}");
+    Console.WriteLine($"PresentMon foreground FPS: {Metrics.Get("game-fps").Format(live)}");
     Console.WriteLine($"LibreHardwareMonitor: {live.External?.LibreConnected}, MSI Afterburner: {live.External?.AfterburnerConnected}");
     foreach (var id in new[] { "cpu-voltage", "dimm-1-temperature", "dimm-2-temperature" })
         Console.WriteLine($"{id}: {Metrics.Get(id).Format(live)} · {live.Sensor(id)?.Source ?? "unavailable"}");

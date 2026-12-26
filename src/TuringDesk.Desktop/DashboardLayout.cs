@@ -23,7 +23,7 @@ internal static class Metrics
         External("dimm-2-temperature", "内存条 2 温度", "DIMM 2 TEMP", " °C", "0.0", ExternalSensors.DimmSources),
         new("download", "下载速度", "DOWNLOAD", s => Rate(s.Download)),
         new("upload", "上传速度", "UPLOAD", s => Rate(s.Upload)),
-        new("game-fps", "游戏帧率 (FPS)", "FPS", s => Unit(s.GameFps, ""), RtssFramerate.Source),
+        new("game-fps", "游戏帧率 (FPS)", "FPS", s => Unit(s.GameFps, ""), PresentMonFramerate.Source),
         new("cpu-load", "CPU 负载", "CPU LOAD", s => Unit(s.Cpu, "%")),
         External("cpu-temperature", "CPU 温度", "CPU TEMP", " °C", "0.0"),
         External("cpu-clock", "CPU 频率", "CPU CLOCK", " MHz"),

@@ -23,6 +23,7 @@ internal sealed class Telemetry : IDisposable
     private (long Idle, long Total)? previousCpu;
     private readonly Dictionary<string, (long Down, long Up)> previousNetwork = [];
     private readonly ExternalSensors external = new();
+    private readonly PresentMonFramerate framerate = new();
     private long previousSample;
     private bool gpuChecked;
     private bool nvmlOpen;
@@ -95,11 +96,12 @@ internal sealed class Telemetry : IDisposable
         return new(DateTime.Now, Reading("cpu-load") ?? cpu, load, temperature, Reading("memory-usage") ?? ram, download, upload,
             coreClock, memoryClock, vramUsed, vramTotal, watts,
             Reading("memory-used") ?? (ram.HasValue ? memory.TotalPhysical - memory.AvailablePhysical : null),
-            Reading("memory-total") ?? (ram.HasValue ? memory.TotalPhysical : null), sensors, RtssFramerate.Read());
+            Reading("memory-total") ?? (ram.HasValue ? memory.TotalPhysical : null), sensors, framerate.Read());
     }
 
     public void Dispose()
     {
+        framerate.Dispose();
         external.Dispose();
         if (nvmlOpen)
         {
@@ -107,6 +109,10 @@ internal sealed class Telemetry : IDisposable
             nvmlOpen = false;
         }
     }
+
+    public void PauseFps() => framerate.Pause();
+
+    public void StopFps() => framerate.Dispose();
 
     private (double? Down, double? Up) NetworkRates()
     {

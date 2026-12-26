@@ -7,7 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <AssemblyName>TuringDesk</AssemblyName>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <ApplicationIcon>Assets/TuringDesk.ico</ApplicationIcon>
     <ApplicationManifest Condition="'$(ApplicationManifest)' == ''">app.manifest</ApplicationManifest>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
@@ -16,6 +16,8 @@
     <ProjectReference Include="../TuringDesk.Protocol/TuringDesk.Protocol.csproj" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <Resource Include="Assets/TuringDesk.png;Assets/TuringDesk.ico" />
+    <Content Include="../../third-party/PresentMon/PresentMon.exe" Link="PresentMon.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../third-party/PresentMon/LICENSE.txt" Link="PresentMon.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../docs/themes/7800x3d-4070-ti-super-dark.json;../../docs/themes/7800x3d-4070-ti-super-light.json"
                       LogicalName="TuringDesk.Templates.%(Filename)%(Extension)" />
   </ItemGroup>

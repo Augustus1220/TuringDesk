@@ -50,6 +50,7 @@ public partial class MainWindow : Window
     private bool shuttingDown;
     private bool canClose;
     private bool monitoringStarted, startupUpdating;
+    private bool fpsPaused;
     private bool hwInfoLaunchRequested;
     private bool? lightMode;
 
@@ -135,8 +136,18 @@ public partial class MainWindow : Window
 
     private void StartSample()
     {
-        if (shuttingDown || (!IsVisible && !wantedOn) || sampling is { IsCompleted: false })
+        if (shuttingDown || sampling is { IsCompleted: false })
             return;
+        if (!IsVisible && !wantedOn)
+        {
+            if (!fpsPaused)
+            {
+                fpsPaused = true;
+                sampling = Task.Run(telemetry.PauseFps);
+            }
+            return;
+        }
+        fpsPaused = false;
         if (settings.Appearance == AppearanceMode.System)
             ApplyTheme();
         sampling = SampleAsync();
@@ -668,7 +679,7 @@ public partial class MainWindow : Window
     {
         var stopped = BeginShutdown();
         canClose = true;
-        try { _ = stopped.Wait(TimeSpan.FromSeconds(3)); }
+        try { _ = Task.WhenAll(stopped, Task.Run(telemetry.StopFps)).Wait(TimeSpan.FromSeconds(3)); }
         catch (AggregateException error) { Debug.WriteLine(error); }
     }
 
