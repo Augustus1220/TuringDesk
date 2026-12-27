@@ -39,7 +39,19 @@ internal static class LoginStartup
             _ = task.Run(null);
             return true;
         }
-        catch (COMException error) when (error.HResult == FileNotFound) { return false; }
+        catch (Exception error) when (error is FileNotFoundException || error is COMException { HResult: FileNotFound }) { }
+
+        // Only launch a separately installed copy under Program Files, never a path from user settings.
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "TuringDesk", "HWiNFO");
+        var executable = Path.Combine(directory, "HWiNFO64.exe");
+        if (!File.Exists(executable)) return false;
+        using var process = Process.Start(new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = directory,
+            UseShellExecute = true, Verb = "runas"
+        });
+        return process is not null;
     }
 
     public static bool RefreshIfEnabled()

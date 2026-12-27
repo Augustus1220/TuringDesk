@@ -13,11 +13,11 @@ internal sealed class DirectHardware : IDisposable
     private Computer? computer;
     private DateTime retryAt;
 
-    public void Read(Dictionary<string, SensorReading> readings, bool dimm, bool cpuVoltage)
+    public void Read(Dictionary<string, SensorReading> readings, bool dimm, bool cpu)
     {
         try
         {
-            if (!dimm && !cpuVoltage)
+            if (!dimm && !cpu)
             {
                 Dispose();
                 return;
@@ -25,12 +25,12 @@ internal sealed class DirectHardware : IDisposable
             if (computer is null)
             {
                 if (DateTime.UtcNow < retryAt) return;
-                var instance = new Computer { IsCpuEnabled = cpuVoltage, IsMemoryEnabled = dimm };
+                var instance = new Computer { IsCpuEnabled = cpu, IsMemoryEnabled = dimm };
                 try { instance.Open(); }
                 catch { instance.Close(); throw; }
                 computer = instance;
             }
-            computer.IsCpuEnabled = cpuVoltage;
+            computer.IsCpuEnabled = cpu;
             computer.IsMemoryEnabled = dimm;
             var dimms = new SortedDictionary<int, SensorReading?>();
             foreach (var hardware in computer.Hardware)
@@ -45,16 +45,8 @@ internal sealed class DirectHardware : IDisposable
                     dimms[index] = value is >= -40 and <= 125
                         ? new SensorReading(value.Value, "内置 LibreHardwareMonitor", sensor!.Name) : null;
                 }
-                if (cpuVoltage && hardware.HardwareType == HardwareType.Cpu)
-                {
-                    foreach (var sensor in hardware.Sensors)
-                    {
-                        if (sensor.SensorType != SensorType.Voltage || sensor.Value is not float value ||
-                            value <= 0 || value > 5 || !ExternalSensors.IsCpuCoreVoltage(sensor.Name))
-                            continue;
-                        readings.TryAdd("cpu-voltage", new(value, "内置 LibreHardwareMonitor", sensor.Name));
-                    }
-                }
+                if (cpu && hardware.HardwareType == HardwareType.Cpu)
+                    AddCpuReadings(hardware.Sensors.Select(sensor => (sensor.SensorType, sensor.Name, sensor.Value)), readings);
             }
             var position = 0;
             foreach (var sensor in dimms.Values)
@@ -72,10 +64,24 @@ internal sealed class DirectHardware : IDisposable
         }
     }
 
+    internal static void AddCpuReadings(IEnumerable<(SensorType Type, string Name, float? Value)> sensors,
+        Dictionary<string, SensorReading> readings)
+    {
+        var selected = new Dictionary<string, (int Priority, SensorReading Reading)>();
+        foreach (var (type, name, raw) in sensors)
+        {
+            var metric = ExternalSensors.LibreCpuMetric(type.ToString().ToLowerInvariant(), name);
+            if (metric.Id is not { } id || raw is not float value || value == 0 || !ExternalSensors.Plausible(id, value) ||
+                (selected.TryGetValue(id, out var existing) && existing.Priority <= metric.Priority)) continue;
+            selected[id] = (metric.Priority, new(value, "内置 LibreHardwareMonitor", name));
+        }
+        foreach (var (id, sample) in selected)
+            readings.TryAdd(id, sample.Reading);
+    }
+
     public void Dispose()
     {
         computer?.Close();
-        computer = null;
         computer = null;
     }
 }

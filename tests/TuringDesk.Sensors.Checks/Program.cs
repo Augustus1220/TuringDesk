@@ -3,6 +3,7 @@
 using System.IO.MemoryMappedFiles;
 using System.Text;
 using System.Text.Json;
+using LibreHardwareMonitor.Hardware;
 using TuringDesk.Desktop;
 
 var readings = new Dictionary<string, SensorReading>();
@@ -27,6 +28,27 @@ Expect(readings["cpu-temperature"].Value == 46.9, "Package temperature and local
 Expect(readings["cpu-clock"].Value == 4700, "Average clock preferred to an individual core");
 Expect(readings["cpu-voltage"].Value == 1.181, "CPU core volts retained");
 Expect(readings["cpu-package-power"].Value == 55.5, "CPU package power distinct from CPU cores");
+
+var integratedCpu = new Dictionary<string, SensorReading>
+{
+    ["cpu-voltage"] = new(1.12, ExternalSensors.HwInfo, "SVI3")
+};
+DirectHardware.AddCpuReadings(
+[
+    (SensorType.Temperature, "Core (Tctl/Tdie)", 54.5f),
+    (SensorType.Temperature, "Core Average", 62f),
+    (SensorType.Clock, "Core #1", 4800f),
+    (SensorType.Clock, "Cores (Average)", 4750f),
+    (SensorType.Power, "CPU Cores", 35f),
+    (SensorType.Power, "Package", 57f),
+    (SensorType.Voltage, "Core #1 VID", 1.4f)
+], integratedCpu);
+Expect(integratedCpu["cpu-temperature"].Value == 54.5 && integratedCpu["cpu-clock"].Value == 4750 &&
+       integratedCpu["cpu-package-power"].Value == 57 && integratedCpu["cpu-voltage"].Source == ExternalSensors.HwInfo,
+    "Built-in CPU temperature, clock and package power are read directly; a real external voltage is retained");
+var noVoltage = new Dictionary<string, SensorReading>();
+DirectHardware.AddCpuReadings([(SensorType.Voltage, "Core #1 VID", 1.4f)], noVoltage);
+Expect(!noVoltage.ContainsKey("cpu-voltage"), "CPU requested VID does not substitute for measured Vcore");
 
 using var alternateLibre = JsonDocument.Parse("""
     {"Children":[
@@ -109,6 +131,19 @@ Expect(hwReadings["gpu-load"].Value == 5 && hwReadings["gpu-voltage"].Value == 0
     "HWiNFO selects the NVIDIA adapter as a unit and normalizes its memory clock and capacities");
 Expect(Math.Abs(hwReadings["memory-used"].Value / (1024L * 1024 * 1024) - 20.4) < 0.001,
     "HWiNFO maps physical memory independently of GPU memory");
+
+gadget.Clear();
+AddGadget(0, hwCpu, "CPU VDDCR_VDD VRM (SVI3 TFN)", "40.3 °C");
+AddGadget(1, hwCpu, "CPU VDDCR_VDD 电压 (SVI3 TFN)", "0.965 V");
+AddGadget(2, hwCpu, "CPU CCD1 (Tdie)", "49.4 °C");
+AddGadget(3, hwCpu, "平均有效频率", "2,945.3 MHz");
+AddGadget(4, hwCpu, "CPU 封装功率", "65.216 W");
+AddGadget(5, hwCpu, "CPU 总使用率", "11.1 %");
+var localized = new Dictionary<string, SensorReading>();
+Expect(ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), localized) &&
+       localized["cpu-voltage"].Value == 0.965 && localized["cpu-temperature"].Value == 49.4 &&
+       localized["cpu-clock"].Value == 2945.3 && localized["cpu-package-power"].Value == 65.216 &&
+       localized["cpu-load"].Value == 11.1, "Chinese HWiNFO CPU readings distinguish VDD from VRM temperature");
 
 const int headerSize = 32;
 const int entrySize = 1324;
@@ -213,6 +248,17 @@ if (args.Contains("--fps-live"))
     var result = monitor.Read();
     Console.WriteLine(result is null ? "No selected rendering process." :
         $"PresentMon: {result.ProcessName} {result.ProcessId} · {result.Fps:0.0} FPS ({result.FrameCount} frames)");
+}
+
+if (args.Contains("--cpu-live"))
+{
+    using var directCpu = new Telemetry();
+    _ = directCpu.Read(preferHwInfo: true);
+    Thread.Sleep(2200);
+    var now = directCpu.Read(preferHwInfo: true);
+    foreach (var id in new[] { "cpu-temperature", "cpu-clock", "cpu-package-power", "cpu-voltage", "game-fps" })
+        Console.WriteLine(now.Sensor(id) is { } reading
+            ? $"{id}: {Metrics.Get(id).Format(now)} · {reading.Source} · {reading.Channel}" : $"{id}: unavailable");
 }
 
 if (args.Contains("--live"))

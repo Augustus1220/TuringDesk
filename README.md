@@ -12,7 +12,7 @@ TuringDesk 是一个面向 Windows 和图灵 C 型 5 寸副屏的独立项目。
 
 CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑Fi。NVIDIA 显卡通过驱动的 NVML 接口读取负载、温度、频率、显存和功耗。
 
-程序内置 LibreHardwareMonitor 采集 CPU 核心电压及各 DIMM 温度，无须手动启动其他监控软件。能否获得数值取决于硬件和系统中可用的驱动。具体来源可在传感器列表查看。
+程序内置 LibreHardwareMonitor 采集 CPU 温度、频率、封装功耗、支持的核心电压及各 DIMM 温度。核心电压缺失时可以从 HWiNFO 的实际供电遥测补足。能否获得数值取决于硬件和系统中可用的驱动。具体来源可在传感器列表查看。
 
 主窗口底部的「传感器」列出读数、数据源和布局指标 ID。可搜索指标或来源，选择一项后点「加入画布」，新卡片会在当前方向的画布中选中，确认布局后即可应用到副屏。
 
@@ -20,15 +20,15 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
 | --- | --- | --- |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压，两根 DIMM 的温度 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
 | [MSI Afterburner（小飞机）](https://www.msi.com/Landing/afterburner/graphics-cards) | CPU 温度、频率、封装功耗和 GPU 核心电压 | 保持 Afterburner 运行，并在「设置 → 监控」启用所需指标。TuringDesk 读取监控共享内存 |
-| [HWiNFO](https://www.hwinfo.com/) | 默认补足 CPU 电压和 DDR5 DIMM 温度；开启优先模式可读取更多指标 | 见下方首次配置 |
+| [HWiNFO](https://www.hwinfo.com/) | 默认补足 CPU 温度、频率、封装功耗、核心电压和 DIMM 温度；开启优先模式可读取更多指标 | 见下方首次配置 |
 | [Intel PresentMon](https://github.com/GameTechDev/PresentMon) | 游戏帧率（FPS） | 随 TuringDesk 提供，后台通过 Windows ETW 采集呈现帧间隔，优先跟踪正在渲染的游戏 |
 
 读数取决于硬件、驱动以及监控工具导出的指标。没有读数时，布局显示「—」，传感器列表会标明数据源的连接状态，并为缺失的 CPU 电压和 DIMM 温度提供说明。
 
 ### HWiNFO 优先模式
 
-1. 单独安装或解压 [HWiNFO 64](https://www.hwinfo.com/download/)，以管理员身份打开。选择 **Sensors-only**，并在 HWiNFO 的主设置里启用 **Minimize Sensors on Startup** 和 **Auto Start**。Auto Start 会注册 HWiNFO 自己的 Windows 任务。TuringDesk 启动时可调用该任务，HWiNFO 已在当前会话运行时会直接读取。便携版也可使用该任务，配置后请保留程序位置。
-2. 在 HWiNFO 的传感器设置中打开 **HWiNFO Gadget → Enable reporting to Gadget**。给需要的读数勾选 **Report value in Gadget**。可保留默认的 2 秒采样，建议使用英文传感器标签。
+1. 单独安装或解压 [HWiNFO 64](https://www.hwinfo.com/download/)，以管理员身份打开。选择 **Sensors-only**，并在 HWiNFO 的主设置里启用 **Minimize Sensors on Startup** 和 **Auto Start**。Auto Start 会注册 HWiNFO 自己的 Windows 任务。TuringDesk 启动时可调用该任务，HWiNFO 已在当前会话运行时会直接读取。便携版也可使用该任务，配置后请保留程序位置。如果没有 HWiNFO 任务，也可由管理员单独将官方便携版放入 `%ProgramFiles%\TuringDesk\HWiNFO\HWiNFO64.exe`，设置仅传感器模式、隐藏欢迎页和启动时最小化。开启优先模式后，TuringDesk 会在启动时尝试打开这份副本。
+2. 在 HWiNFO 的传感器设置中打开 **HWiNFO Gadget → Enable reporting to Gadget**。给需要的读数勾选 **Report value in Gadget**。可保留默认的 2 秒采样，CPU 支持中文标签，包括「平均有效频率」「CPU 封装功率」「CPU VDDCR_VDD 电压 (SVI3 TFN)」。请勿将 VRM 温度、SoC 电压或 VID 当作核心电压。优先选用 Tctl/Tdie，缺少时可显示 CCD1 (Tdie)，两者测温位置不同。
 
    | 分类 | 建议导出 |
    | --- | --- |

@@ -53,8 +53,8 @@ internal sealed class ExternalSensors : IDisposable
             hwInfo = TryReadHwInfo(readings);
 
         var dimmsMissing = Missing(readings, "dimm-1-temperature", "dimm-2-temperature");
-        var cpuVoltageMissing = !readings.ContainsKey("cpu-voltage");
-        direct.Read(readings, dimmsMissing, cpuVoltageMissing);
+        var cpuMissing = Missing(readings, "cpu-temperature", "cpu-clock", "cpu-package-power", "cpu-voltage");
+        direct.Read(readings, dimmsMissing, cpuMissing);
         var now = DateTimeOffset.UtcNow;
         var libre = false;
         var afterburner = false;
@@ -74,7 +74,8 @@ internal sealed class ExternalSensors : IDisposable
         {
             var alternateReadings = new Dictionary<string, SensorReading>();
             hwInfo = TryReadHwInfo(alternateReadings);
-            foreach (var id in new[] { "cpu-voltage", "dimm-1-temperature", "dimm-2-temperature" })
+            foreach (var id in new[] { "cpu-temperature", "cpu-clock", "cpu-package-power", "cpu-voltage",
+                         "dimm-1-temperature", "dimm-2-temperature" })
                 if (alternateReadings.TryGetValue(id, out var reading))
                     readings.TryAdd(id, reading);
             if (!hwInfo) retryHwInfo = now.AddSeconds(10);
@@ -104,6 +105,7 @@ internal sealed class ExternalSensors : IDisposable
     {
         var hasSensors = false;
         var priorities = new Dictionary<string, int>();
+        var read = new Dictionary<string, SensorReading>();
         var dimms = new SortedDictionary<int, SensorReading?>();
         foreach (var node in LibreNodes(root))
         {
@@ -128,14 +130,9 @@ internal sealed class ExternalSensors : IDisposable
                 parts[^2] == "voltage" && IsMotherboardVcore(name);
             if (!motherboardVcore && parts is not ["", _, "0", _, _])
                 continue;
-            var metric = motherboardVcore ? ("cpu-voltage", "V", 2) : (parts[1], parts[^2], name) switch
+            var metric = motherboardVcore ? ("cpu-voltage", "V", 2) : parts[1] is "amdcpu" or "intelcpu"
+                ? LibreCpuMetric(parts[^2], name) : (parts[1], parts[^2], name) switch
             {
-                ("amdcpu" or "intelcpu", "temperature", "CPU Package" or "Core (Tctl/Tdie)") => ("cpu-temperature", "°C", 0),
-                ("amdcpu" or "intelcpu", "temperature", "Core (Tdie)" or "Core Average") => ("cpu-temperature", "°C", 1),
-                ("amdcpu" or "intelcpu", "clock", "Cores (Average)" or "Core Average") => ("cpu-clock", "MHz", 0),
-                ("amdcpu" or "intelcpu", "clock", "Core #1" or "CPU Core #1") => ("cpu-clock", "MHz", 1),
-                ("amdcpu" or "intelcpu", "power", "Package" or "CPU Package") => ("cpu-package-power", "W", 0),
-                ("amdcpu" or "intelcpu", "voltage", _) when IsCpuCoreVoltage(name) => ("cpu-voltage", "V", 0),
                 ("gpu-nvidia", "voltage", "GPU Core") => ("gpu-voltage", "V", 0),
                 ("gpu-amd" or "gpu-intel", "voltage", "GPU Core") => ("gpu-voltage", "V", 1),
                 _ => default
@@ -144,18 +141,35 @@ internal sealed class ExternalSensors : IDisposable
                 !Plausible(key, value) || priorities.TryGetValue(key, out var priority) && priority <= metric.Item3)
                 continue;
             priorities[key] = metric.Item3;
-            readings[key] = new(value, Libre, name);
+            read[key] = new(value, Libre, name);
         }
-        AddDimmReadings(dimms.Values, readings);
+        AddDimmReadings(dimms.Values, read);
+        foreach (var (key, reading) in read)
+            readings.TryAdd(key, reading);
         return hasSensors;
     }
+
+    internal static (string? Id, string? Unit, int Priority) LibreCpuMetric(string type, string name) =>
+        (type, name) switch
+        {
+            ("temperature", "CPU Package" or "Core (Tctl/Tdie)") => ("cpu-temperature", "°C", 0),
+            ("temperature", "Core (Tdie)" or "Core Average") => ("cpu-temperature", "°C", 1),
+            ("temperature", "Core (Tctl)") => ("cpu-temperature", "°C", 2),
+            ("clock", "Cores (Average)" or "Core Average") => ("cpu-clock", "MHz", 0),
+            ("clock", "Cores (Average Effective)") => ("cpu-clock", "MHz", 1),
+            ("clock", "Core #1" or "CPU Core #1") => ("cpu-clock", "MHz", 2),
+            ("power", "Package" or "CPU Package") => ("cpu-package-power", "W", 0),
+            ("voltage", _) when IsCpuCoreVoltage(name) => ("cpu-voltage", "V", 0),
+            _ => default
+        };
 
     internal static bool IsCpuCoreVoltage(string label) => label.Trim().ToUpperInvariant() is
         "CPU CORE" or "CPU CORE VOLTAGE" or "CPU VOLTAGE" or "CORE (SVI2 TFN)" or "CORE (SVI3 TFN)" or
         "CPU CORE VOLTAGE (SVI2 TFN)" or "CPU CORE VOLTAGE (SVI3 TFN)" or
-        "CPU VDDCR_VDD VOLTAGE (SVI3 TFN)" or "VDDCR_VDD VOLTAGE (SVI3 TFN)";
+        "CPU VDDCR_VDD VOLTAGE (SVI3 TFN)" or "VDDCR_VDD VOLTAGE (SVI3 TFN)" or
+        "CPU VDDCR_VDD 电压 (SVI3 TFN)" or "VDDCR_VDD 电压 (SVI3 TFN)";
 
-    private static bool IsMotherboardVcore(string label) => label.Trim().ToUpperInvariant() is
+    internal static bool IsMotherboardVcore(string label) => label.Trim().ToUpperInvariant() is
         "VCORE" or "CPU VCORE" or "CPU CORE VOLTAGE";
 
     private static void AddDimmReadings(IEnumerable<SensorReading?> slots, Dictionary<string, SensorReading> readings)
@@ -304,13 +318,18 @@ internal sealed class ExternalSensors : IDisposable
             if (group.StartsWith("CPU [#", StringComparison.OrdinalIgnoreCase))
                 metric = name switch
                 {
-                    "TOTAL CPU USAGE" => ("cpu-load", "%", 0),
+                    "TOTAL CPU USAGE" or "CPU 总使用率" => ("cpu-load", "%", 0),
                     "CPU (TCTL/TDIE)" => ("cpu-temperature", "°C", 0),
+                    "CPU (TCTL/TDIE) 温度" or "CPU 温度" => ("cpu-temperature", "°C", 0),
                     "CPU PACKAGE" => ("cpu-temperature", "°C", 1),
                     "CPU DIE (AVERAGE)" => ("cpu-temperature", "°C", 2),
+                    "CPU CCD1 (TDIE)" => ("cpu-temperature", "°C", 3),
                     "AVERAGE EFFECTIVE CLOCK" => ("cpu-clock", "MHz", 0),
+                    "平均有效频率" => ("cpu-clock", "MHz", 0),
                     "CORE CLOCKS" => ("cpu-clock", "MHz", 1),
+                    "核心频率" => ("cpu-clock", "MHz", 1),
                     "CPU PACKAGE POWER" or "CPU PACKAGE POWER (SMU)" => ("cpu-package-power", "W", 0),
+                    "CPU 封装功耗" or "CPU 封装功率" or "CPU 封装功率 (SMU)" => ("cpu-package-power", "W", 0),
                     _ when IsCpuCoreVoltage(label) => ("cpu-voltage", "V", name.Contains("SVI", StringComparison.Ordinal) ? 0 : 1),
                     _ => metric
                 };
@@ -333,11 +352,11 @@ internal sealed class ExternalSensors : IDisposable
                     gpus.Add(group, gpuReadings = []);
                 target = gpuReadings;
             }
-            else if (group.StartsWith("System", StringComparison.OrdinalIgnoreCase))
+            else if (group.StartsWith("System", StringComparison.OrdinalIgnoreCase) || group.StartsWith("系统:", StringComparison.Ordinal))
                 metric = name switch
                 {
-                    "PHYSICAL MEMORY LOAD" => ("memory-usage", "%", 0),
-                    "PHYSICAL MEMORY USED" => ("memory-used", "capacity", 0),
+                    "PHYSICAL MEMORY LOAD" or "物理内存使用率" => ("memory-usage", "%", 0),
+                    "PHYSICAL MEMORY USED" or "已用物理内存" => ("memory-used", "capacity", 0),
                     "TOTAL PHYSICAL MEMORY" => ("memory-total", "capacity", 0),
                     _ => metric
                 };
@@ -498,7 +517,7 @@ internal sealed class ExternalSensors : IDisposable
         }
     }
 
-    private static bool Plausible(string id, double value) => id switch
+    internal static bool Plausible(string id, double value) => id switch
     {
         "cpu-temperature" => value is >= -40 and <= 150,
         "cpu-clock" => value is > 0 and <= 15000,

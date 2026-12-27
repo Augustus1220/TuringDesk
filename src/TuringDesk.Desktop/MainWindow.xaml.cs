@@ -204,10 +204,34 @@ public partial class MainWindow : Window
         transfer = SendAsync(settings with { Orientation = DisplayOrientation });
     }
 
+    private readonly bool verifyPanel = Environment.GetCommandLineArgs().Contains("--verify-panel");
+    private int verifiedStage;
+
+    private void CaptureVerification(string? port, Sample sample)
+    {
+        var complete = sample.Sensor("cpu-voltage") != null && sample.Sensor("cpu-temperature") != null &&
+            sample.Sensor("cpu-package-power") != null && sample.Sensor("cpu-clock") != null;
+        var stage = complete ? (sample.GameFps.HasValue ? 3 : 2) : 1;
+        if (stage <= verifiedStage || port is null) return;
+        verifiedStage = stage;
+        try
+        {
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TuringDesk");
+            var encoder = new PngBitmapEncoder();
+            var bitmap = BitmapSource.Create(IsLandscape ? 800 : 480, IsLandscape ? 480 : 800,
+                96, 96, PixelFormats.Bgra32, null, output, (IsLandscape ? 800 : 480) * 4);
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(Path.Combine(folder, $"panel-check-{stage}.png"));
+            encoder.Save(file);
+        }
+        catch (Exception error) { Debug.WriteLine(error); }
+    }
+
     private async Task SendAsync(Preferences request)
     {
         using var cancellation = new CancellationTokenSource();
         transferCancellation = cancellation;
+        var sentSample = latest;
         try
         {
             frameWrite = Task.Run(() =>
@@ -219,6 +243,7 @@ public partial class MainWindow : Window
             var port = await frameWrite;
             if (wantedOn && !shuttingDown)
             {
+                if (verifyPanel) CaptureVerification(port, sentSample);
                 online = true;
                 failures = 0;
                 SetStatus("副屏已开启", $"{port} · 正在刷新监控画面");
