@@ -1,95 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.IO.MemoryMappedFiles;
-using System.Text;
-using System.Text.Json;
-using LibreHardwareMonitor.Hardware;
 using TuringDesk.Desktop;
 
-var readings = new Dictionary<string, SensorReading>();
-using var json = JsonDocument.Parse("""
-    {"Children": [
-      {"Children": [
-        {"SensorId":"/lpc/board/temperature/0","Text":"CPU Package","RawValue":99},
-        {"SensorId":"/amdcpu/0/temperature/0","Text":"Core Average","RawValue":63},
-        {"SensorId":"/amdcpu/0/temperature/1","Text":"Core (Tctl/Tdie)","RawValue":"46,9 °C"},
-        {"SensorId":"/amdcpu/0/clock/0","Text":"Core #1","RawValue":"4842 MHz"},
-        {"SensorId":"/amdcpu/0/clock/1","Text":"Cores (Average)","RawValue":4700},
-        {"SensorId":"/amdcpu/0/voltage/0","Text":"Core (SVI2 TFN)","RawValue":"1.181 V"},
-        {"SensorId":"/amdcpu/0/power/0","Text":"CPU Package","RawValue":55.5},
-        {"SensorId":"/amdcpu/0/power/1","Text":"CPU Cores","RawValue":25},
-        {"SensorId":"/gpu-nvidia/0/voltage/0","Text":"GPU Core","RawValue":null}
-      ]}
-    ]}
-    """);
-Expect(ExternalSensors.ReadLibre(json.RootElement, readings), "LibreHardwareMonitor payload detected");
-Expect(readings.Count == 4, "Only valid hardware channels returned");
-Expect(readings["cpu-temperature"].Value == 46.9, "Package temperature and localized decimal");
-Expect(readings["cpu-clock"].Value == 4700, "Average clock preferred to an individual core");
-Expect(readings["cpu-voltage"].Value == 1.181, "CPU core volts retained");
-Expect(readings["cpu-package-power"].Value == 55.5, "CPU package power distinct from CPU cores");
-
-var integratedCpu = new Dictionary<string, SensorReading>
-{
-    ["cpu-voltage"] = new(1.12, ExternalSensors.HwInfo, "SVI3")
-};
-DirectHardware.AddCpuReadings(
-[
-    (SensorType.Temperature, "Core (Tctl/Tdie)", 54.5f),
-    (SensorType.Temperature, "Core Average", 62f),
-    (SensorType.Clock, "Core #1", 4800f),
-    (SensorType.Clock, "Cores (Average)", 4750f),
-    (SensorType.Power, "CPU Cores", 35f),
-    (SensorType.Power, "Package", 57f),
-    (SensorType.Voltage, "Core #1 VID", 1.4f)
-], integratedCpu);
-Expect(integratedCpu["cpu-temperature"].Value == 54.5 && integratedCpu["cpu-clock"].Value == 4750 &&
-       integratedCpu["cpu-package-power"].Value == 57 && integratedCpu["cpu-voltage"].Source == ExternalSensors.HwInfo,
-    "Built-in CPU temperature, clock and package power are read directly; a real external voltage is retained");
-var noVoltage = new Dictionary<string, SensorReading>();
-DirectHardware.AddCpuReadings([(SensorType.Voltage, "Core #1 VID", 1.4f)], noVoltage);
-Expect(!noVoltage.ContainsKey("cpu-voltage"), "CPU requested VID does not substitute for measured Vcore");
-
-using var alternateLibre = JsonDocument.Parse("""
-    {"Children":[
-      {"SensorId":"/lpc/board/voltage/0","Text":"Vcore","Value":"1.100 V"},
-      {"SensorId":"/amdcpu/0/voltage/0","Text":"CPU Core Voltage (SVI3 TFN)","Value":"1181 mV"},
-      {"SensorId":"/amdcpu/0/voltage/1","Text":"Core VID","RawValue":1.325}
-    ]}
-    """);
-var alternateReadings = new Dictionary<string, SensorReading>();
-Expect(ExternalSensors.ReadLibre(alternateLibre.RootElement, alternateReadings) &&
-       alternateReadings["cpu-voltage"] == new SensorReading(1.181, ExternalSensors.Libre, "CPU Core Voltage (SVI3 TFN)"),
-    "Zen 4 telemetry in millivolts overrides motherboard Vcore and excludes VID");
-
-using var dimmJson = JsonDocument.Parse("""
-    {"Children": [
-      {"HardwareId":"/memory/dimm/83","Children":[
-        {"SensorId":"/memory/dimm/83/temperature/0","Text":"DIMM #83","RawValue":"43.5 °C"},
-        {"SensorId":"/memory/dimm/83/temperature/4","Text":"Thermal Sensor High Limit","RawValue":95}
-      ]},
-      {"HardwareId":"/memory/dimm/81","Children":[
-        {"SensorId":"/memory/dimm/81/temperature/0","Text":"DIMM #81","RawValue":41}
-      ]}
-    ]}
-    """);
 var dimmReadings = new Dictionary<string, SensorReading>();
-Expect(ExternalSensors.ReadLibre(dimmJson.RootElement, dimmReadings) &&
-       dimmReadings["dimm-1-temperature"].Value == 41 && dimmReadings["dimm-2-temperature"].Value == 43.5,
-    "DIMM temperatures follow numeric slot order and exclude SPD thresholds");
-using var partialDimm = JsonDocument.Parse("""
-    {"Children": [
-      {"HardwareId":"/memory/dimm/81"},
-      {"HardwareId":"/memory/dimm/83","Children":[
-        {"SensorId":"/memory/dimm/83/temperature/0","Text":"DIMM #83","RawValue":"43.5 °C"}
-      ]}
-    ]}
-    """);
-dimmReadings.Clear();
-Expect(ExternalSensors.ReadLibre(partialDimm.RootElement, dimmReadings) &&
-       !dimmReadings.ContainsKey("dimm-1-temperature") && dimmReadings["dimm-2-temperature"].Value == 43.5,
-    "A DIMM with no reading keeps its own slot");
-
 var gadget = new Dictionary<string, string>
 {
     ["Sensor0"] = "CPU [#0]: AMD Ryzen 7 7800X3D: Enhanced",
@@ -145,40 +58,64 @@ Expect(ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(k
        localized["cpu-clock"].Value == 2945.3 && localized["cpu-package-power"].Value == 65.216 &&
        localized["cpu-load"].Value == 11.1, "Chinese HWiNFO CPU readings distinguish VDD from VRM temperature");
 
-const int headerSize = 32;
-const int entrySize = 1324;
-const uint timestamp = 1780000000;
-using var map = MemoryMappedFile.CreateNew(null, headerSize + 5 * entrySize);
-using var view = map.CreateViewAccessor(0, headerSize + 5 * entrySize);
-view.Write(0, 0x4D41484Du);
-view.Write(4, 0x00020000u);
-view.Write(8, (uint)headerSize);
-view.Write(12, 5u);
-view.Write(16, (uint)entrySize);
-view.Write(20, timestamp);
-WriteMsi(0, 0x40, 1, "Core voltage", "mV", 1000);
-WriteMsi(1, 0x40, 0, "Core voltage", "mV", float.MaxValue);
-WriteMsi(2, 0x40, 0, "Core voltage", "mV", 912);
-WriteMsi(3, 0x80, uint.MaxValue, "CPU temperature", "°C", 75);
-WriteMsi(4, 0x100, uint.MaxValue, "CPU power", "W", 62);
-Expect(ExternalSensors.ReadAfterburner(view, readings, timestamp), "MAHM 2.0 payload detected");
-Expect(readings["gpu-voltage"] == new SensorReading(0.912, ExternalSensors.Afterburner, "Core voltage"),
-    "First graphics adapter and valid mV sample converted to V");
-Expect(readings["cpu-temperature"].Value == 46.9, "LibreHardwareMonitor wins when sources overlap");
-var afterburnerOnly = new Dictionary<string, SensorReading>();
-Expect(ExternalSensors.ReadAfterburner(view, afterburnerOnly, timestamp) &&
-       afterburnerOnly["cpu-package-power"].Value == 62, "Afterburner fills a missing CPU reading");
-Expect(!ExternalSensors.ReadAfterburner(view, [], timestamp + 61), "Stale MAHM timestamp rejected");
-view.Write(12, 6u);
-Expect(!ExternalSensors.ReadAfterburner(view, [], timestamp), "Truncated MAHM entries rejected");
-view.Write(0, 0xDEADu);
-Expect(!ExternalSensors.ReadAfterburner(view, [], timestamp), "Deallocated MAHM view rejected");
+gadget.Clear();
+AddGadget(0, "PresentMon [TslGame.exe]", "Framerate Displayed", "144.0 FPS");
+AddGadget(1, "PresentMon [TslGame.exe]", "Framerate Presented", "213.5 FPS");
+AddGadget(2, "RTSS", "Framerate", "60 FPS");
+AddGadget(3, "Network: Ethernet", "Current DL Rate", "12.5 MB/s");
+AddGadget(4, "Network: Ethernet", "Current UP Rate", "512 KB/s");
+var fpsReadings = new Dictionary<string, SensorReading>();
+Expect(ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), fpsReadings) &&
+       fpsReadings["game-fps"].Value == 213.5 &&
+       fpsReadings["game-fps"].Channel.Contains("TslGame.exe") &&
+       fpsReadings["download"].Value == 12.5 * 1024 * 1024 &&
+       fpsReadings["upload"].Value == 512 * 1024,
+    "HWiNFO PresentMon presented FPS wins over displayed and RTSS, network rates convert to bytes");
+gadget.Clear();
+AddGadget(0, "PresentMon [TslGame.exe]", "Framerate Presented", "0 FPS");
+var noGame = new Dictionary<string, SensorReading>();
+Expect(!ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), noGame) &&
+       !noGame.ContainsKey("game-fps"),
+    "Zero HWiNFO FPS means no presenting game and stays missing");
 
-var sample = default(Sample) with { External = new(readings, true, true) };
+gadget.Clear();
+AddGadget(0, hwGpu, "GPU 核心使用率", "42 %");
+AddGadget(1, hwGpu, "GPU 温度", "55 °C");
+AddGadget(2, hwGpu, "GPU 频率", "2610 MHz");
+AddGadget(3, hwGpu, "显存频率", "1312.7 MHz", "1312.625");
+AddGadget(4, hwGpu, "GPU 功率", "180.5 W");
+AddGadget(5, hwGpu, "GPU 核心电压", "1.025 V");
+AddGadget(6, hwGpu, "分配显存", "7,987 MB");
+AddGadget(7, hwGpu, "可用显存", "8,397 MB");
+AddGadget(8, "DDR5 DIMM [#1]", "SPD Hub 温度", "41.0 °C");
+var chineseGpu = new Dictionary<string, SensorReading>();
+Expect(ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), chineseGpu) &&
+       chineseGpu["gpu-load"].Value == 42 && chineseGpu["gpu-temperature"].Value == 55 &&
+       chineseGpu["gpu-clock"].Value == 2610 && chineseGpu["gpu-memory-clock"].Value == 10501 &&
+       chineseGpu["gpu-power"].Value == 180.5 && chineseGpu["gpu-voltage"].Value == 1.025 &&
+       chineseGpu["gpu-vram-used"].Value == 7987L * 1024 * 1024 &&
+       chineseGpu["gpu-vram-total"].Value == (7987L + 8397) * 1024 * 1024 &&
+       !chineseGpu.ContainsKey("gpu-vram-available") &&
+       chineseGpu["dimm-1-temperature"].Value == 41,
+    "Chinese HWiNFO GPU and DIMM labels map to the same metrics as English labels");
+
+gadget.Clear();
+AddGadget(0, "PresentMon [dwm.exe]", "帧率 Presented (avg)", "112 FPS");
+AddGadget(1, hwGpu, "GPU D3D 专用显存", "1,695 MB");
+AddGadget(2, hwGpu, "可用显存", "14,375 MB");
+AddGadget(4, "PresentMon [ChatGPT.exe]", "帧率 Presented (avg)", "25 FPS");
+var partial = new Dictionary<string, SensorReading>();
+ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), partial);
+Expect(!partial.ContainsKey("gpu-vram-total") && !partial.ContainsKey("game-fps"),
+    "Do not add D3D usage to available VRAM or display desktop FPS");
+AddGadget(3, "PresentMon [TslGame.exe]", "帧率 Presented (avg)", "247.2 FPS");
+ExternalSensors.ReadHwInfo(gadget.Keys, key => gadget.GetValueOrDefault(key), partial);
+Expect(partial["game-fps"].Value == 247.2, "Chinese average presented FPS");
+var sample = default(Sample) with { External = new(chineseGpu, true) };
 var temperature = Metrics.Get("cpu-temperature");
 Expect(temperature.Format(default) == "—" && Metrics.Number(temperature.Id, default) is null,
     "Missing data stays empty in numbers and charts");
-Expect(Metrics.Number("gpu-voltage", sample) == 0.912, "Canvas chart uses the converted voltage");
+Expect(Metrics.Number("gpu-voltage", sample) == 1.025, "Canvas chart uses the converted voltage");
 var canvas = new CanvasLayout(480, 800, [new(WidgetKind.Line, 10, 10, 200, 140, "cpu-temperature")]);
 Expect(CanvasLayout.Parse(canvas.ToJson(), 480, 800).Widgets[0].Metric == "cpu-temperature",
     "New sensor survives layout JSON round-trip");
@@ -199,33 +136,6 @@ Expect(Metrics.Number("gpu-vram-percent", vramSample) == 50 &&
        Metrics.Number("gpu-vram-percent", vramSample with { GpuVramTotal = 0 }) is null &&
        Metrics.Get("gpu-vram-summary").Format(vramSample) == "8 / 16 GB",
     "VRAM usage tracks actual capacity and remains unavailable without a valid total");
-var fpsSamples = new PresentMonSamples();
-const string fpsHeader = "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,QPCTime";
-fpsSamples.Add(fpsHeader, 0);
-var clock = 10 * System.Diagnostics.Stopwatch.Frequency;
-var tick = System.Diagnostics.Stopwatch.Frequency / 100;
-fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,10,{clock - tick}", clock);
-fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.025,0,25,{clock}", clock);
-fpsSamples.Add($"main.exe,200,0x0002,DXGI,0,0,0,1.0,0,2,{clock}", clock);
-fpsSamples.Add($"other.exe,100,0x0001,DXGI,0,0,0,1.0,0,1,{clock}", clock);
-fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,NaN,{clock}", clock);
-var liveFrames = fpsSamples.Take(clock);
-Expect(Math.Abs(liveFrames.Single(frame => frame.ProcessId == 200).Fps - 2000.0 / 35) < 0.001 &&
-       liveFrames.Single(frame => frame.ProcessId == 100).Fps == 1000,
-    "PresentMon averages the main swap chain separately for each process and ignores invalid frames");
-Expect(fpsSamples.Take(clock).Count == 0, "PresentMon does not repeat the prior sampling window");
-fpsSamples.Add($"main.exe,200,0x0001,DXGI,0,0,0,1.0,0,10,{clock}", clock);
-Expect(fpsSamples.Take(clock + 6 * System.Diagnostics.Stopwatch.Frequency).Count == 0, "PresentMon discards stale frame timestamps");
-fpsSamples.Add("malformed,row", clock);
-Expect(fpsSamples.Take(clock).Count == 0, "PresentMon ignores incomplete CSV rows");
-var game = new GameFramerate(200, "game.exe", 144, 288, true);
-var desktop = new GameFramerate(100, "desktop.exe", 60, 120, false);
-Expect(PresentMonFramerate.Select([game, desktop], 100, 0) == game &&
-       PresentMonFramerate.Select([game], 0, 200) == game, "Background games retain real FPS when the monitoring window takes focus");
-Expect(PresentMonFramerate.Select([desktop], 0, 200) is null, "An ended game does not get replaced by unselected desktop FPS");
-var otherGame = new GameFramerate(300, "other.exe", 120, 240, true);
-Expect(PresentMonFramerate.Select([game, otherGame], 300, 200) == otherGame,
-    "Focusing another recognized game switches the FPS target");
 Expect(Metrics.Get("game-fps").Format(default) == "—" &&
        Metrics.Get("game-fps").Format(sample with { GameFps = 144 }) == "144" &&
        Metrics.Number("game-fps", sample with { GameFps = 144 }) == 144,
@@ -238,43 +148,17 @@ foreach (var template in new[] { CanvasTemplates.Portrait.Dark, CanvasTemplates.
     legacy.Widgets[1] = legacy.Widgets[1] with { Text = "Custom title" };
     Expect(CanvasTemplates.UpdateSavedPortrait(legacy) == legacy, "Customized portraits retain their saved layout");
 }
-Console.WriteLine("External sensor, PresentMon FPS and layout checks passed.");
 
-if (args.Contains("--fps-live"))
-{
-    using var monitor = new PresentMonFramerate($"TuringDesk-FPS-Check-{Environment.ProcessId}");
-    _ = monitor.Read();
-    Thread.Sleep(3000);
-    var result = monitor.Read();
-    Console.WriteLine(result is null ? "No selected rendering process." :
-        $"PresentMon: {result.ProcessName} {result.ProcessId} · {result.Fps:0.0} FPS ({result.FrameCount} frames)");
-}
-
-if (args.Contains("--cpu-live"))
-{
-    using var directCpu = new Telemetry();
-    _ = directCpu.Read(preferHwInfo: true);
-    Thread.Sleep(2200);
-    var now = directCpu.Read(preferHwInfo: true);
-    foreach (var id in new[] { "cpu-temperature", "cpu-clock", "cpu-package-power", "cpu-voltage", "game-fps" })
-        Console.WriteLine(now.Sensor(id) is { } reading
-            ? $"{id}: {Metrics.Get(id).Format(now)} · {reading.Source} · {reading.Channel}" : $"{id}: unavailable");
-}
-
+Console.WriteLine("HWiNFO and layout checks passed.");
 if (args.Contains("--live"))
 {
-    using var telemetry = new Telemetry();
+    var telemetry = new Telemetry();
     _ = telemetry.Read();
-    Thread.Sleep(2200);
+    Thread.Sleep(2100);
     var live = telemetry.Read();
-    Console.WriteLine($"Windows CPU: {Metrics.Get("cpu-load").Format(live)}, RAM: {Metrics.Get("memory-used").Format(live)}");
-    Console.WriteLine($"NVIDIA NVML: {Metrics.Get("gpu-temperature").Format(live)}, {Metrics.Get("gpu-power").Format(live)}");
-    Console.WriteLine($"PresentMon foreground FPS: {Metrics.Get("game-fps").Format(live)}");
-    Console.WriteLine($"LibreHardwareMonitor: {live.External?.LibreConnected}, MSI Afterburner: {live.External?.AfterburnerConnected}");
-    foreach (var id in new[] { "cpu-voltage", "dimm-1-temperature", "dimm-2-temperature" })
-        Console.WriteLine($"{id}: {Metrics.Get(id).Format(live)} · {live.Sensor(id)?.Source ?? "unavailable"}");
+    foreach (var metric in Metrics.All)
+        Console.WriteLine($"{metric.Id} {metric.Format(live)}");
 }
-
 static void Expect(bool condition, string test)
 {
     if (!condition)
@@ -287,16 +171,4 @@ void AddGadget(int index, string group, string label, string value, string? raw 
     gadget[$"Label{index}"] = label;
     gadget[$"Value{index}"] = value;
     if (raw is not null) gadget[$"ValueRaw{index}"] = raw;
-}
-
-void WriteMsi(int index, uint source, uint gpu, string name, string unit, float value)
-{
-    var offset = headerSize + index * entrySize;
-    var nameBytes = Encoding.Latin1.GetBytes(name);
-    var unitBytes = Encoding.Latin1.GetBytes(unit);
-    view.WriteArray(offset, nameBytes, 0, nameBytes.Length);
-    view.WriteArray(offset + 260, unitBytes, 0, unitBytes.Length);
-    view.Write(offset + 1300, value);
-    view.Write(offset + 1316, gpu);
-    view.Write(offset + 1320, source);
 }

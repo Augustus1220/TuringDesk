@@ -10,24 +10,11 @@ TuringDesk 是一个面向 Windows 和图灵 C 型 5 寸副屏的独立项目。
 
 窗口顶部可选「跟随系统」「浅色」或「深色」。窗口、预览和副屏使用同一套黑白配色，外观选项会保存在本机。
 
-CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑Fi。NVIDIA 显卡通过驱动的 NVML 接口读取负载、温度、频率、显存和功耗。
+### HWiNFO 单一数据源
 
-程序内置 LibreHardwareMonitor 采集 CPU 温度、频率、封装功耗、支持的核心电压及各 DIMM 温度。核心电压缺失时可以从 HWiNFO 的实际供电遥测补足。能否获得数值取决于硬件和系统中可用的驱动。具体来源可在传感器列表查看。
+硬件传感器与 FPS 仅读取 HWiNFO 小工具导出。仅 CPU 占用、物理内存和网速缺失时使用 Windows 计数。程序不再附带独立的 PresentMon 或 LibreHardwareMonitor。
 
-主窗口底部的「传感器」列出读数、数据源和布局指标 ID。可搜索指标或来源，选择一项后点「加入画布」，新卡片会在当前方向的画布中选中，确认布局后即可应用到副屏。
-
-| 可选数据源 | 指标 | 启用方式 |
-| --- | --- | --- |
-| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | CPU 温度、频率、核心电压和封装功耗，GPU 核心电压，两根 DIMM 的温度 | 在 LibreHardwareMonitor 中运行 Web Server，监听地址选 `127.0.0.1`，端口选 `8085`。TuringDesk 读取该地址的 `/data.json` |
-| [MSI Afterburner（小飞机）](https://www.msi.com/Landing/afterburner/graphics-cards) | CPU 温度、频率、封装功耗和 GPU 核心电压 | 保持 Afterburner 运行，并在「设置 → 监控」启用所需指标。TuringDesk 读取监控共享内存 |
-| [HWiNFO](https://www.hwinfo.com/) | 默认补足 CPU 温度、频率、封装功耗、核心电压和 DIMM 温度；开启优先模式可读取更多指标 | 见下方首次配置 |
-| [Intel PresentMon](https://github.com/GameTechDev/PresentMon) | 游戏帧率（FPS） | 随 TuringDesk 提供，后台通过 Windows ETW 采集呈现帧间隔，优先跟踪正在渲染的游戏 |
-
-读数取决于硬件、驱动以及监控工具导出的指标。没有读数时，布局显示「—」，传感器列表会标明数据源的连接状态，并为缺失的 CPU 电压和 DIMM 温度提供说明。
-
-### HWiNFO 优先模式
-
-1. 单独安装或解压 [HWiNFO 64](https://www.hwinfo.com/download/)，以管理员身份打开。选择 **Sensors-only**，并在 HWiNFO 的主设置里启用 **Minimize Sensors on Startup** 和 **Auto Start**。Auto Start 会注册 HWiNFO 自己的 Windows 任务。TuringDesk 启动时可调用该任务，HWiNFO 已在当前会话运行时会直接读取。便携版也可使用该任务，配置后请保留程序位置。如果没有 HWiNFO 任务，也可由管理员单独将官方便携版放入 `%ProgramFiles%\TuringDesk\HWiNFO\HWiNFO64.exe`，设置仅传感器模式、隐藏欢迎页和启动时最小化。开启优先模式后，TuringDesk 会在启动时尝试打开这份副本。
+1. 单独安装或解压 [HWiNFO 64](https://www.hwinfo.com/download/)，以管理员身份打开。选择 **Sensors-only**，并在 HWiNFO 的主设置里启用 **Minimize Sensors on Startup** 和 **Auto Start**。Auto Start 会注册 HWiNFO 自己的 Windows 任务。TuringDesk 启动时可调用该任务，HWiNFO 已在当前会话运行时会直接读取。便携版也可使用该任务，配置后请保留程序位置。如果没有 HWiNFO 任务，也可由管理员单独将官方便携版放入 `%ProgramFiles%\TuringDesk\HWiNFO\HWiNFO64.exe`，设置仅传感器模式、隐藏欢迎页和启动时最小化。TuringDesk 会在启动时尝试打开这份副本。
 2. 在 HWiNFO 的传感器设置中打开 **HWiNFO Gadget → Enable reporting to Gadget**。给需要的读数勾选 **Report value in Gadget**。可保留默认的 2 秒采样，CPU 支持中文标签，包括「平均有效频率」「CPU 封装功率」「CPU VDDCR_VDD 电压 (SVI3 TFN)」。请勿将 VRM 温度、SoC 电压或 VID 当作核心电压。优先选用 Tctl/Tdie，缺少时可显示 CCD1 (Tdie)，两者测温位置不同。
 
    | 分类 | 建议导出 |
@@ -35,8 +22,10 @@ CPU 和内存读取 Windows 计数，网速统计启用中的以太网和 Wi‑F
    | CPU | `Total CPU Usage`、`CPU (Tctl/Tdie)`（AMD）或温度分组下的 `CPU Package`（Intel）、`Average Effective Clock`、`CPU Package Power`、`CPU VDDCR_VDD Voltage (SVI3 TFN)`（兼容的 AMD CPU） |
    | GPU | `GPU Core Load`、`GPU Temperature`、`GPU Clock`、`GPU Memory Clock`、`GPU Power`、`GPU Core Voltage`、`GPU Memory Allocated`，以及硬件有提供时的 `GPU Memory Total` |
    | 内存 | `Physical Memory Load`、`Physical Memory Used`，以及两根内存条各自的 `SPD Hub Temperature` |
+   | 帧率 | `PresentMon [游戏进程]` 分组下的 `Framerate Presented`（没有时可用 `Framerate Displayed`；显示口径可能被桌面合成限制） |
+   | 网络 | 网卡分组下的 `Current DL Rate`、`Current UP Rate`（可选；未导出时网速由 Windows 统计） |
 
-3. 在 TuringDesk 主窗口打开「优先使用 HWiNFO」。传感器列表会显示实际来源。读数缺失或停止更新时会自动尝试其他来源，网速由 Windows 统计。RTX 4070 Ti SUPER 的 GDDR6X 显存频率换算到 TuringDesk 原用的 NVML 显示口径。
+3. 在同一张显卡下导出「分配显存」和「可用显存」。两者相加可得到总容量。仅有「显存使用」时可以显示进度条，无法推算容量。
 
 HWiNFO 64 免费版可供个人非商业使用。其 12 小时限制适用于共享内存，TuringDesk 使用独立的 Gadget 注册表导出。TuringDesk 的 GitHub 仓库和构建包仅提供本项目程序。再分发或捆绑 HWiNFO 本体需作者明确许可。参见 [官方版本对比](https://www.hwinfo.com/licenses/)、[许可条款](https://www.hwinfo.com/files/license.pdf)和 [Gadget 配置示例](https://docs.rainmeter.net/tips/hwinfo/)。
 
@@ -60,7 +49,7 @@ HWiNFO 64 免费版可供个人非商业使用。其 12 小时限制适用于共
 
 黑白英文版的 CPU、GPU 和内存占用都使用蓝绿渐变细进度条。温度用低饱和度的冷暖色区分。色彩量程可在组件属性中调整。未取得读数时显示「—」，进度条只保留底轨。内存和显存容量按 1024 进位，界面统一标为 GB。
 
-黑白竖屏模板在右上角显示 FPS，现有未编辑的内置布局及开机模板也会更新。PresentMon 持续采集各进程的呈现帧间隔，按每个进程的主要交换链求平均。自动优先选择 Steam、Xbox、GOG 或 Epic 游戏库中的活跃进程，也支持前台渲染应用。游戏切到后台但仍输出帧时，可继续显示真实帧率，传感器列表会标明当前进程。暂时没有新的渲染事件时显示「—」。退出 TuringDesk 时关闭采集，缩到托盘且副屏关闭时暂停采集。PresentMon 2.6.1 随程序提供，无需 RTSS 或额外安装。自定义布局可在传感器列表中选择「游戏帧率 (FPS)」加入画布。
+右上角 FPS 读取 HWiNFO 的「帧率 Presented (avg)」，也兼容英文标签。请检查传感器列表中的进程名。只检测到 dwm.exe、ChatGPT.exe 等已过滤的桌面程序或没有有效帧率时显示「—」。
 
 ## 管理员与登录启动
 
@@ -97,7 +86,7 @@ dotnet publish src/TuringDesk.Desktop -c Release -o dist/windows
 
 1. **通信和可靠性。** C#、.NET 10 LTS 和 `System.IO.Ports`。使用包对照和断线模拟检查局部刷新及设置恢复，再通过实屏检查验证串口行为。
 2. **Windows 桌面与托盘。** 使用 WPF/XAML 的原生控件、矢量和字体渲染，以设备状态和少量常用设置为主。窗口最小化到托盘时停掉桌面预览绘制。
-3. **传感器和仪表盘。** 按需连接 Windows 性能数据源，温度可用独立的 LibreHardwareMonitor 适配器。屏幕采用固定分辨率的 BGRA 缓冲，先用 WPF `DrawingVisual` 与 `RenderTargetBitmap` 实现绘制，按 1–2 秒采样。缓存文字、静态背景和最近一分钟的数据，只有变化时才更新屏幕。
+3. **传感器和仪表盘。** 从 HWiNFO 读取传感器数据。屏幕采用固定分辨率的 BGRA 缓冲，先用 WPF `DrawingVisual` 与 `RenderTargetBitmap` 实现绘制，按 1–2 秒采样。缓存文字、静态背景和最近一分钟的数据，只有变化时才更新屏幕。
 4. **主题与扩展。** 先做 JSON 布局、可选指标和导入导出。对空闲和监控两种状态测量 CPU、内存和 USB 流量，再决定是否更换绘图库或增加动画。
 
 上游来源、版权与修改说明见 [NOTICE.md](NOTICE.md)。本项目使用 [GPL-3.0-or-later](LICENSE)。

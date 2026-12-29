@@ -21,9 +21,3 @@ to C#, added Windows USB endpoint discovery, and bounded connection and I/O wait
 
 The adapted source is licensed under GPL-3.0-or-later. See [LICENSE](LICENSE).
 `System.IO.Ports` is a separate Microsoft dependency distributed under the MIT license.
-
-The FPS reader uses the standalone [Intel PresentMon 2.6.1](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1)
-console executable, distributed under the MIT license. The bundled x64 binary is
-unchanged from the official release. Its SHA-256 is
-`809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a`.
-See [third-party/PresentMon/LICENSE.txt](third-party/PresentMon/LICENSE.txt).

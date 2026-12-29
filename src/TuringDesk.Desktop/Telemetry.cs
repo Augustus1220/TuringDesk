@@ -16,25 +16,24 @@ internal readonly record struct Sample(DateTime Time, double? Cpu, double? Gpu,
     double? GameFps = null, string? GameFpsProcess = null)
 {
     public SensorReading? Sensor(string id) =>
-        id == "game-fps" && GameFps is double fps
-            ? new SensorReading(fps, PresentMonFramerate.Source, GameFpsProcess ?? "")
-            : External?.Readings.TryGetValue(id, out var reading) == true ? reading : null;
+        External?.Readings.TryGetValue(id, out var reading) == true ? reading
+            : null;
 }
 
-internal sealed class Telemetry : IDisposable
+internal sealed class Telemetry
 {
     private (long Idle, long Total)? previousCpu;
     private readonly Dictionary<string, (long Down, long Up)> previousNetwork = [];
+    private readonly HashSet<string> seenNetwork = [];
+    private readonly List<string> removedNetwork = [];
+    private List<NetworkInterface> networkInterfaces = [];
+    private long networkInterfacesAt;
     private readonly ExternalSensors external = new();
-    private readonly PresentMonFramerate framerate = new();
     private long previousSample;
-    private bool gpuChecked;
-    private bool nvmlOpen;
-    private nint gpu;
 
-    public Sample Read(bool preferHwInfo = false)
+    public Sample Read()
     {
-        var sensors = external.Read(preferHwInfo);
+        var sensors = external.ReadHwInfoOnly();
         double? Reading(string id) => sensors.Readings.TryGetValue(id, out var reading) ? reading.Value : null;
 
         double? cpu = null;
@@ -51,85 +50,39 @@ internal sealed class Telemetry : IDisposable
         double? load = Reading("gpu-load"), temperature = Reading("gpu-temperature");
         double? coreClock = Reading("gpu-clock"), memoryClock = Reading("gpu-memory-clock");
         double? vramUsed = Reading("gpu-vram-used"), vramTotal = Reading("gpu-vram-total"), watts = Reading("gpu-power");
-        var hwGpu = sensors.Readings.FirstOrDefault(pair => pair.Key.StartsWith("gpu-", StringComparison.Ordinal) &&
-            pair.Value.Source == ExternalSensors.HwInfo).Value;
-        var needsNvml = (load is null || temperature is null || coreClock is null || memoryClock is null ||
-            vramUsed is null || vramTotal is null || watts is null) &&
-            (hwGpu.Channel is null || hwGpu.Channel.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase));
-        if (needsNvml && !gpuChecked)
-        {
-            gpuChecked = true;
-            try
-            {
-                nvmlOpen = nvmlInit_v2() == 0;
-                if (nvmlOpen && nvmlDeviceGetHandleByIndex_v2(0, out gpu) != 0)
-                    gpu = 0;
-            }
-            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
-            {
-                gpu = 0;
-            }
-        }
-        if (needsNvml && gpu != 0)
-        {
-            try
-            {
-                if (load is null && nvmlDeviceGetUtilizationRates(gpu, out var rates) == 0)
-                    load = rates.Gpu;
-                if (temperature is null && nvmlDeviceGetTemperature(gpu, 0, out var degrees) == 0)
-                    temperature = degrees;
-                if (coreClock is null && nvmlDeviceGetClockInfo(gpu, 0, out var graphicsMhz) == 0)
-                    coreClock = graphicsMhz;
-                if (memoryClock is null && nvmlDeviceGetClockInfo(gpu, 2, out var memoryMhz) == 0)
-                    memoryClock = memoryMhz;
-                if ((vramUsed is null || vramTotal is null) && nvmlDeviceGetMemoryInfo(gpu, out var vram) == 0)
-                {
-                    vramUsed ??= vram.Used;
-                    vramTotal ??= vram.Total;
-                }
-                if (watts is null && nvmlDeviceGetPowerUsage(gpu, out var milliwatts) == 0)
-                    watts = milliwatts / 1000.0;
-            }
-            catch (EntryPointNotFoundException)
-            {
-                gpu = 0;
-            }
-        }
         var (download, upload) = NetworkRates();
-        var frames = framerate.Read();
-        return new(DateTime.Now, Reading("cpu-load") ?? cpu, load, temperature, Reading("memory-usage") ?? ram, download, upload,
+        var hwFps = sensors.Readings.TryGetValue("game-fps", out var fpsReading) ? fpsReading : (SensorReading?)null;
+        return new(DateTime.Now, Reading("cpu-load") ?? cpu, load, temperature, Reading("memory-usage") ?? ram,
+            Reading("download") ?? download, Reading("upload") ?? upload,
             coreClock, memoryClock, vramUsed, vramTotal, watts,
             Reading("memory-used") ?? (ram.HasValue ? memory.TotalPhysical - memory.AvailablePhysical : null),
-            Reading("memory-total") ?? (ram.HasValue ? memory.TotalPhysical : null), sensors, frames?.Fps, frames?.ProcessName);
+            Reading("memory-total") ?? (ram.HasValue ? memory.TotalPhysical : null), sensors,
+            hwFps?.Value, hwFps?.Channel);
     }
-
-    public void Dispose()
-    {
-        framerate.Dispose();
-        external.Dispose();
-        if (nvmlOpen)
-        {
-            _ = nvmlShutdown();
-            nvmlOpen = false;
-        }
-    }
-
-    public void PauseFps() => framerate.Pause();
-
-    public void StopFps() => framerate.Dispose();
-
     private (double? Down, double? Up) NetworkRates()
     {
         var now = Stopwatch.GetTimestamp();
         var elapsed = previousSample == 0 ? 0 : Stopwatch.GetElapsedTime(previousSample, now).TotalSeconds;
-        long down = 0, up = 0;
-        var seen = new HashSet<string>();
-        var comparable = false;
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        // Enumerating every adapter (including virtual ones) each round is
+        // the costly part; the counters themselves are read live. Refresh
+        // the adapter list periodically so new or removed adapters and
+        // status changes are picked up within a few samples.
+        if (networkInterfacesAt == 0 ||
+            Stopwatch.GetElapsedTime(networkInterfacesAt, now) >= TimeSpan.FromSeconds(10))
         {
-            if (nic.OperationalStatus != OperationalStatus.Up ||
-                nic.NetworkInterfaceType is not (NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211
-                    or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.FastEthernetT))
+            networkInterfaces = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(nic => nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet
+                    or NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.GigabitEthernet
+                    or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.FastEthernetT)
+                .ToList();
+            networkInterfacesAt = now;
+        }
+        long down = 0, up = 0;
+        var comparable = false;
+        seenNetwork.Clear();
+        foreach (var nic in networkInterfaces)
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up)
                 continue;
             try
             {
@@ -141,18 +94,18 @@ internal sealed class Telemetry : IDisposable
                     comparable = true;
                 }
                 previousNetwork[nic.Id] = (counters.BytesReceived, counters.BytesSent);
-                seen.Add(nic.Id);
+                seenNetwork.Add(nic.Id);
             }
             catch (NetworkInformationException)
             {
                 // The adapter may disconnect during enumeration.
             }
         }
-        var removed = new List<string>();
+        removedNetwork.Clear();
         foreach (var id in previousNetwork.Keys)
-            if (!seen.Contains(id))
-                removed.Add(id);
-        foreach (var id in removed)
+            if (!seenNetwork.Contains(id))
+                removedNetwork.Add(id);
+        foreach (var id in removedNetwork)
             previousNetwork.Remove(id);
         previousSample = now;
         return elapsed > 0 && comparable ? (down / elapsed, up / elapsed) : (null, null);
@@ -166,12 +119,6 @@ internal sealed class Telemetry : IDisposable
             TotalVirtual, AvailableVirtual, AvailableExtendedVirtual;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GpuRates { public uint Gpu, Memory; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GpuMemory { public ulong Total, Free, Used; }
-
     [DllImport("kernel32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
@@ -179,21 +126,4 @@ internal sealed class Telemetry : IDisposable
     [DllImport("kernel32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatus memory);
-
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlInit_v2();
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out nint device);
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlDeviceGetUtilizationRates(nint device, out GpuRates rates);
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlDeviceGetTemperature(nint device, uint sensor, out uint value);
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlDeviceGetClockInfo(nint device, uint clockDomain, out uint value);
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlDeviceGetMemoryInfo(nint device, out GpuMemory memory);
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlDeviceGetPowerUsage(nint device, out uint milliwatts);
-    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlShutdown();
 }

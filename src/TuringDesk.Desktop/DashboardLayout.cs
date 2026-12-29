@@ -19,29 +19,30 @@ internal static class Metrics
         new("memory-usage", "内存使用率", "MEMORY LOAD", s => Unit(s.Memory, "%")),
         new("memory-used", "内存已用", "RAM USED", s => Capacity(s.RamUsed)),
         new("memory-total", "内存容量", "RAM TOTAL", s => Capacity(s.RamTotal)),
-        External("dimm-1-temperature", "内存条 1 温度", "DIMM 1 TEMP", " °C", "0.0", ExternalSensors.DimmSources),
-        External("dimm-2-temperature", "内存条 2 温度", "DIMM 2 TEMP", " °C", "0.0", ExternalSensors.DimmSources),
+        External("dimm-1-temperature", "内存条 1 温度", "DIMM 1 TEMP", " °C", "0.0", ExternalSensors.HwInfo),
+        External("dimm-2-temperature", "内存条 2 温度", "DIMM 2 TEMP", " °C", "0.0", ExternalSensors.HwInfo),
         new("download", "下载速度", "DOWNLOAD", s => Rate(s.Download)),
         new("upload", "上传速度", "UPLOAD", s => Rate(s.Upload)),
-        new("game-fps", "游戏帧率 (FPS)", "FPS", s => Unit(s.GameFps, ""), PresentMonFramerate.Source),
+        new("game-fps", "游戏帧率 (FPS)", "FPS", s => Unit(s.GameFps, ""),
+            ExternalSensors.HwInfo),
         new("cpu-load", "CPU 负载", "CPU LOAD", s => Unit(s.Cpu, "%")),
         External("cpu-temperature", "CPU 温度", "CPU TEMP", " °C", "0.0"),
         External("cpu-clock", "CPU 频率", "CPU CLOCK", " MHz"),
-        External("cpu-voltage", "CPU 核心电压", "CPU VOLTAGE", " V", "0.000", ExternalSensors.CpuVoltageSources),
+        External("cpu-voltage", "CPU 核心电压", "CPU VOLTAGE", " V", "0.000", ExternalSensors.HwInfo),
         External("cpu-package-power", "CPU 封装功耗", "CPU PACKAGE", " W", "0.0"),
-        new("gpu-load", "GPU 负载", "GPU LOAD", s => Unit(s.Gpu, "%"), "NVIDIA NVML"),
-        new("gpu-temperature", "GPU 温度", "GPU TEMP", s => Unit(s.GpuTemperature, " °C"), "NVIDIA NVML"),
-        new("gpu-clock", "GPU 核心频率", "GPU CLOCK", s => Unit(s.GpuClock, " MHz"), "NVIDIA NVML"),
-        new("gpu-memory-clock", "显存频率", "MEMORY CLOCK", s => Unit(s.GpuMemoryClock, " MHz"), "NVIDIA NVML"),
-        new("gpu-vram-used", "显存已用", "VRAM USED", s => Capacity(s.GpuVramUsed), "NVIDIA NVML"),
-        new("gpu-vram-total", "显存容量", "VRAM TOTAL", s => Capacity(s.GpuVramTotal), "NVIDIA NVML"),
-        new("gpu-vram-percent", "显存使用率", "VRAM LOAD", s => Unit(VramPercent(s), "%"), "NVIDIA NVML"),
+        new("gpu-load", "GPU 负载", "GPU LOAD", s => Unit(s.Gpu, "%"), ExternalSensors.HwInfo),
+        new("gpu-temperature", "GPU 温度", "GPU TEMP", s => Unit(s.GpuTemperature, " °C"), ExternalSensors.HwInfo),
+        new("gpu-clock", "GPU 核心频率", "GPU CLOCK", s => Unit(s.GpuClock, " MHz"), ExternalSensors.HwInfo),
+        new("gpu-memory-clock", "显存频率", "MEMORY CLOCK", s => Unit(s.GpuMemoryClock, " MHz"), ExternalSensors.HwInfo),
+        new("gpu-vram-used", "显存已用", "VRAM USED", s => Capacity(s.GpuVramUsed), ExternalSensors.HwInfo),
+        new("gpu-vram-total", "显存容量", "VRAM TOTAL", s => Capacity(s.GpuVramTotal), ExternalSensors.HwInfo),
+        new("gpu-vram-percent", "显存使用率", "VRAM LOAD", s => Unit(VramPercent(s), "%"), ExternalSensors.HwInfo),
         new("gpu-vram-summary", "显存已用 / 总量", "VRAM USED", s =>
             s.GpuVramUsed.HasValue && s.GpuVramTotal is > 0
-                ? $"{s.GpuVramUsed / BytesPerCapacityUnit:0.#} / {s.GpuVramTotal / BytesPerCapacityUnit:0.#} GB" : "—", "NVIDIA NVML"),
-        new("cpu-clock-ghz", "CPU 频率 GHz", "CPU CLOCK", s => Unit(s.Sensor("cpu-clock")?.Value / 1000, " GHz", "0.00"), ExternalSensors.Libre),
-        new("gpu-clock-ghz", "GPU 频率 GHz", "GPU CLOCK", s => Unit(s.GpuClock / 1000, " GHz", "0.00"), "NVIDIA NVML"),
-        new("gpu-power", "GPU 功耗", "GPU POWER", s => Unit(s.GpuPower, " W", "0.0"), "NVIDIA NVML"),
+                ? $"{s.GpuVramUsed / BytesPerCapacityUnit:0.#} / {s.GpuVramTotal / BytesPerCapacityUnit:0.#} GB" : "—", ExternalSensors.HwInfo),
+        new("cpu-clock-ghz", "CPU 频率 GHz", "CPU CLOCK", s => Unit(s.Sensor("cpu-clock")?.Value / 1000, " GHz", "0.00"), ExternalSensors.HwInfo),
+        new("gpu-clock-ghz", "GPU 频率 GHz", "GPU CLOCK", s => Unit(s.GpuClock / 1000, " GHz", "0.00"), ExternalSensors.HwInfo),
+        new("gpu-power", "GPU 功耗", "GPU POWER", s => Unit(s.GpuPower, " W", "0.0"), ExternalSensors.HwInfo),
         External("gpu-voltage", "GPU 核心电压", "GPU VOLTAGE", " V", "0.000"),
     ];
     private static readonly IReadOnlyDictionary<string, Metric> ById = All.ToDictionary(m => m.Id);
@@ -63,7 +64,7 @@ internal static class Metrics
     };
 
     private static double? VramPercent(Sample sample) =>
-        sample.GpuVramUsed is double used && sample.GpuVramTotal is > 0 ? Math.Clamp(100 * used / sample.GpuVramTotal.Value, 0, 100) : null;
+        sample.GpuVramUsed is double used && sample.GpuVramTotal is > 0 ? Math.Clamp(100 * used / sample.GpuVramTotal.Value, 0, 100) : sample.Sensor("gpu-vram-percent")?.Value;
 
     public static double Scale(string id) => id switch
     {
@@ -76,7 +77,7 @@ internal static class Metrics
     };
 
     private static Metric External(string id, string label, string screenLabel, string unit, string format = "0",
-        string provider = ExternalSensors.Libre + " / " + ExternalSensors.Afterburner) =>
+        string provider = ExternalSensors.HwInfo) =>
         new(id, label, screenLabel, sample => Unit(sample.Sensor(id)?.Value, unit, format), provider);
 
     private static string Unit(double? value, string suffix, string format = "0") =>

@@ -50,7 +50,6 @@ public partial class MainWindow : Window
     private bool shuttingDown;
     private bool canClose;
     private bool monitoringStarted, startupUpdating;
-    private bool fpsPaused;
     private bool hwInfoLaunchRequested;
     private bool? lightMode;
 
@@ -94,7 +93,6 @@ public partial class MainWindow : Window
         BrightnessValue.Text = $"{settings.Brightness}%";
         AutoWake.IsChecked = settings.AutoWake;
         SilentLogin.IsChecked = settings.SilentLogin;
-        PreferHwInfo.IsChecked = settings.PreferHwInfo;
         var appearance = settings.Appearance switch
         {
             AppearanceMode.Light => LightTheme,
@@ -131,7 +129,7 @@ public partial class MainWindow : Window
         StartSample();
         if (settings.AutoWake) StartDisplay();
         _ = CheckStartupAsync();
-        if (settings.PreferHwInfo) _ = StartHwInfoAsync();
+        _ = StartHwInfoAsync();
     }
 
     private void StartSample()
@@ -139,15 +137,7 @@ public partial class MainWindow : Window
         if (shuttingDown || sampling is { IsCompleted: false })
             return;
         if (!IsVisible && !wantedOn)
-        {
-            if (!fpsPaused)
-            {
-                fpsPaused = true;
-                sampling = Task.Run(telemetry.PauseFps);
-            }
             return;
-        }
-        fpsPaused = false;
         if (settings.Appearance == AppearanceMode.System)
             ApplyTheme();
         sampling = SampleAsync();
@@ -157,8 +147,16 @@ public partial class MainWindow : Window
     {
         try
         {
-            var preferHwInfo = settings.PreferHwInfo;
-            var result = await Task.Run(() => telemetry.Read(preferHwInfo));
+            // Background sampling should yield to
+            // a running game; restore the pooled thread afterwards.
+            var result = await Task.Run(() =>
+            {
+                var thread = Thread.CurrentThread;
+                var priority = thread.Priority;
+                thread.Priority = ThreadPriority.BelowNormal;
+                try { return telemetry.Read(); }
+                finally { thread.Priority = priority; }
+            });
             if (shuttingDown)
                 return;
             latest = result;
@@ -414,33 +412,22 @@ public partial class MainWindow : Window
         ScheduleSave();
     }
 
-    private async void HwInfoChanged(object sender, RoutedEventArgs e)
-    {
-        if (!ready) return;
-        settings = settings with { PreferHwInfo = PreferHwInfo.IsChecked == true };
-        ScheduleSave();
-        UpdateHwInfoNote();
-        if (settings.PreferHwInfo) await StartHwInfoAsync();
-    }
-
     private async Task StartHwInfoAsync()
     {
-        PreferHwInfo.IsEnabled = false;
         try { hwInfoLaunchRequested = await Task.Run(LoginStartup.StartHwInfo); }
         catch (Exception error) { Debug.WriteLine(error); hwInfoLaunchRequested = false; }
         finally
         {
-            PreferHwInfo.IsEnabled = true;
             UpdateHwInfoNote();
         }
     }
 
     private void UpdateHwInfoNote()
     {
-        var message = !settings.PreferHwInfo ? "启用后优先读取 HWiNFO 导出的数据。"
-            : latest.External?.HwInfoConnected == true ? "HWiNFO 已连接。缺少的指标会使用其他来源。"
+        var message = latest.External?.HwInfoConnected == true
+            ? "已连接。缺少的硬件读数请在 HWiNFO 小工具中勾选。"
             : hwInfoLaunchRequested ? "已请求启动。若没有读数，请检查 HWiNFO 的小工具导出。"
-            : "暂用其他来源。在 HWiNFO 中启用自动启动和小工具导出。";
+            : "请在 HWiNFO 中启用自动启动和小工具导出。";
         if (HwInfoNote.Text != message) HwInfoNote.Text = message;
     }
 
@@ -704,7 +691,7 @@ public partial class MainWindow : Window
     {
         var stopped = BeginShutdown();
         canClose = true;
-        try { _ = Task.WhenAll(stopped, Task.Run(telemetry.StopFps)).Wait(TimeSpan.FromSeconds(3)); }
+        try { _ = stopped.Wait(TimeSpan.FromSeconds(3)); }
         catch (AggregateException error) { Debug.WriteLine(error); }
     }
 
@@ -727,8 +714,6 @@ public partial class MainWindow : Window
         finally
         {
             panel.Dispose();
-            try { telemetry.Dispose(); }
-            catch (Exception error) { Debug.WriteLine(error); }
             tray.Visible = false;
             tray.ContextMenuStrip?.Dispose();
             tray.Dispose();

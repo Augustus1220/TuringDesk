@@ -152,8 +152,7 @@ internal static class LoginStartup
         if (source.Equals(target, StringComparison.OrdinalIgnoreCase))
             return exe;
         foreach (var file in new[] { "TuringDesk.exe", "TuringDesk.dll", "TuringDesk.deps.json",
-            "TuringDesk.runtimeconfig.json", "TuringDesk.Protocol.dll", "System.IO.Ports.dll",
-            "PresentMon.exe", "PresentMon.LICENSE.txt" })
+            "TuringDesk.runtimeconfig.json", "TuringDesk.Protocol.dll", "System.IO.Ports.dll" })
             CopyFile(source, target, file);
         foreach (var library in Directory.EnumerateFiles(source, "*.dll"))
             CopyFile(source, target, Path.GetFileName(library));
